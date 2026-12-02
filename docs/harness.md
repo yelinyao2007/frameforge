@@ -42,6 +42,8 @@ npm start
 - 对白、道具与连续性是否写入 notes；
 - 需要固定的字段先锁定，再重抽未锁定字段。
 
+packet 的 `prompt` 只含画面内容，空的画面槽位会被省略；时长、画幅与 profile 版本在 `parameters` 中，页面会在「复制 prompt」按钮上方显示参数摘要（如 `5s · 16:9 · manual-text v1`）。在外部模型生成样片前，必须按该摘要手动设置参数；prompt 本身不含时长或画幅。负向提示独立为 `negativePrompt`，目标模型不支持时（如 Runway Gen-4）可忽略对应 warning。
+
 B 组样片登记时，packet 会被冻结进 attempt；之后即使继续编辑镜头，已登记样片的输入不变。冻结实验期间建议不改字段，避免 A/B 输入不对应同一版剧本。
 
 ### 2.3 外部获得样片

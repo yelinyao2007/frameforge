@@ -118,7 +118,7 @@ Node（零依赖）
 }
 ```
 
-`manual-text` profile 只组装可复制的文本提示与参数，不绑定任何具体厂商。警告用于提示缺失必填字段、时长 / 画幅越界、缺少 checks、偏移不一致、引用资产已不存在等。
+`manual-text` profile 只组装可复制的文本提示与参数，不绑定任何具体厂商。`prompt` 仅包含画面内容（主体、动作、场景、景别、运镜、光线、风格、备注），空槽位省略且不输出占位符；时长、画幅与 profile 版本只进入 `parameters`。页面在复制 prompt 前展示参数摘要，避免用户漏设模型参数。警告用于提示缺失必填画面字段、时长 / 画幅越界、负向提示为空、缺少 checks、偏移不一致、引用资产已不存在等；警告不阻止编译。各模型输入差异见 `docs/model-input-notes.md`。
 
 ### Attempt
 
@@ -204,9 +204,11 @@ splitScript(scriptText, { now })
 
 ## 7. Packet 编译与参考资产
 
-- 字段拼装为中文单镜提示：主体、动作、场景、景别、运镜、光线、风格、时长、画幅、负向提示、备注。
+- `prompt` 只拼装中文单镜画面内容：主体、动作、场景、景别、运镜、光线、风格、备注；空槽位省略，不写占位符。必填字段为空仍产生 warnings。
+- 时长、画幅与 profile 版本不写入 `prompt`，保留在 `parameters`（`durationSec / aspectRatio / profileVersion`）；页面在复制 prompt 前显示 `5s · 16:9 · manual-text v1` 形式的参数摘要。
+- `negativePrompt` 独立于 `prompt`。为空时 warning 为条件式文案：支持负向提示的模型可补充，不支持时（如 Runway Gen-4）可忽略。
 - `referenceIds` 只保留当前项目 assets 中真实存在、且在本镜勾选的资产；缺失的引用会从 packet 中剔除并产生 warning。
-- 时长限制 2–15 秒，画幅限定 16:9 / 9:16 / 1:1 / 4:3。
+- 时长限制 2–15 秒，画幅限定 16:9 / 9:16 / 1:1 / 4:3；这些是通用 profile 边界，不保证每个具体模型都支持，选用时需按模型能力调整。
 - `packetToJson` 带缩进与末尾换行；文件名含镜头 ID 与 revision，可复制或下载。
 - 页面显示 packet 基于已保存 revision；表单未保存的修改不进入 packet。
 

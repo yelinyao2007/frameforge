@@ -28,6 +28,7 @@ import {
 } from '../lib/editing.js';
 import {
   compilePacket,
+  formatPacketParameters,
   packetFileName,
   packetToJson
 } from '../lib/packet.js';
@@ -1171,6 +1172,7 @@ function renderPacket() {
   const warnings = packet.warnings
     .map((warning) => `<div class="warning-item">${esc(warning)}</div>`)
     .join('');
+  const parameterSummary = formatPacketParameters(packet);
   dom.packetPanel.innerHTML = `
     <div class="packet-head">
       <div>
@@ -1187,12 +1189,20 @@ function renderPacket() {
       <span class="mini-chip">${packet.referenceIds.length} 个参考资产</span>
       <span class="mini-chip ${packet.warnings.length ? 'accent' : ''}">${packet.warnings.length} 条警告</span>
     </div>
+    ${
+      parameterSummary
+        ? `<div class="packet-parameters">
+      <span class="packet-parameters-label">prompt 参数</span>
+      <span class="mini-chip accent">${esc(parameterSummary)}</span>
+    </div>`
+        : ''
+    }
     <div class="packet-actions">
       <button class="btn ghost small" type="button" data-action="copy-packet">复制 JSON</button>
       <button class="btn ghost small" type="button" data-action="download-packet">下载 JSON</button>
       <button class="btn ghost small" type="button" data-action="copy-prompt">复制 prompt</button>
     </div>
-    <p class="hint">packet 基于已保存的 r${shot.revision}。表单中未保存的修改不会进入此处。</p>
+    <p class="hint">prompt 只含画面内容；时长、画幅与 profile 版本请按上方参数在模型中设置。packet 基于已保存的 r${shot.revision}，表单中未保存的修改不会进入此处。</p>
     ${warnings}
     <pre class="packet-json">${esc(packetToJson(packet))}</pre>`;
 }

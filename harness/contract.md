@@ -79,6 +79,9 @@
 ```
 
 - `profileId` 固定为 `manual-text`，`profileVersion` 为 1。
+- `prompt` 只组装画面内容：主体、动作、场景、景别、运镜、光线、风格与 notes；空槽位直接省略，不输出「（未填写）」等占位符。必填画面字段为空时照常生成 warnings。
+- 时长、画幅与 profile 版本不进入 `prompt`，只放在 `parameters`；页面在复制 prompt 前显示 `参数摘要`（如 `5s · 16:9 · manual-text v1`）。packet JSON 结构不变。
+- `negativePrompt` 独立于 `prompt`。为空时 warning 说明：目标模型支持负向提示时可补充，不支持时（如 Runway Gen-4）可忽略。
 - `referenceIds` 只包含本镜关联且项目中存在的资产。
 - `warnings` 列出缺失字段、越界参数、偏移异常、资产丢失等；警告不阻止编译。
 

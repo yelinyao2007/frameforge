@@ -1212,6 +1212,22 @@ summary:focus-visible {
   margin-bottom: 10px;
 }
 
+.packet-parameters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 0 4px;
+}
+
+.packet-parameters-label {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .packet-json {
   flex: 1;
   margin: 10px 0 0;

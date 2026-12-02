@@ -38,28 +38,84 @@ function cleanValue(value) {
 function asSentence(value) {
   const text = cleanValue(value).replace(/\s+/g, ' ').trim();
   if (!text) {
-    return '（未填写）';
+    return '';
   }
   return `${text.replace(/[。！？!?；;]+$/g, '')}。`;
 }
 
+/**
+ * prompt 只承载画面内容；时长、画幅等生成参数由 packet.parameters 提供。
+ * 空槽位直接省略，不输出占位符。
+ */
 export function buildPrompt(fields) {
+  const lines = ['单个连续镜头，一镜到底，无剪辑、无转场。'];
+  const appendField = (label, value) => {
+    const sentence = asSentence(value);
+    if (sentence) {
+      lines.push(`${label}：${sentence}`);
+    }
+  };
+
+  appendField('主体', fields.subject);
+  appendField('动作', fields.action);
+  appendField('场景', fields.scene);
+
+  const framing = cleanValue(fields.framing);
+  const camera = cleanValue(fields.camera);
+  const cameraParts = [];
+  if (framing) {
+    cameraParts.push(`景别：${framing}`);
+  }
+  if (camera) {
+    cameraParts.push(`运镜：${camera}`);
+  }
+  if (cameraParts.length > 0) {
+    lines.push(`${cameraParts.join('；')}。`);
+  }
+
+  const lighting = cleanValue(fields.lighting);
+  const style = cleanValue(fields.style);
+  const lookParts = [];
+  if (lighting) {
+    lookParts.push(`光线：${lighting}`);
+  }
+  if (style) {
+    lookParts.push(`风格：${style}`);
+  }
+  if (lookParts.length > 0) {
+    lines.push(`${lookParts.join('；')}。`);
+  }
+
   const notes = cleanValue(fields.notes).replace(/\s+/g, ' ').trim();
-  const lines = [
-    '单个连续镜头，一镜到底，无剪辑、无转场。',
-    `主体：${asSentence(fields.subject)}`,
-    `动作：${asSentence(fields.action)}`,
-    `场景：${asSentence(fields.scene)}`,
-    `景别：${cleanValue(fields.framing) || '（未填写）'}；运镜：${cleanValue(fields.camera) || '（未填写）'}。`,
-    `光线：${cleanValue(fields.lighting) || '（未填写）'}；风格：${cleanValue(fields.style) || '（未填写）'}。`
-  ];
   if (notes) {
     lines.push(`补充：${asSentence(notes)}`);
   }
-  lines.push(
-    `时长约 ${cleanValue(fields.durationSec) || '（未填写）'} 秒；画幅 ${cleanValue(fields.aspectRatio) || '（未填写）'}。`
-  );
   return lines.join('\n');
+}
+
+/**
+ * 生成 packet 面板与 UI 参数摘要共用的简短参数串。
+ * 数据全部取自 packet，不读取镜头草稿。
+ */
+export function formatPacketParameters(packet) {
+  const parameters = packet?.parameters || {};
+  const parts = [];
+  if (typeof parameters.durationSec === 'number' && Number.isFinite(parameters.durationSec)) {
+    parts.push(`${parameters.durationSec}s`);
+  }
+  const aspectRatio = cleanValue(parameters.aspectRatio);
+  if (aspectRatio) {
+    parts.push(aspectRatio);
+  }
+  const profileId = cleanValue(packet?.profileId);
+  if (
+    profileId &&
+    typeof parameters.profileVersion === 'number' &&
+    Number.isFinite(parameters.profileVersion)
+  ) {
+    parts.push(`${profileId} v${parameters.profileVersion}`);
+  }
+  return parts.join(' · ');
 }
 
 export function compilePacket(project, shotOrId) {
@@ -95,7 +151,9 @@ export function compilePacket(project, shotOrId) {
     warnings.push(`画幅 ${fields.aspectRatio} 不在内置 profile 支持列表内。`);
   }
   if (!cleanValue(fields.negative)) {
-    warnings.push('未填写负向提示，建议补充以避免常见画面问题。');
+    warnings.push(
+      '未填写负向提示；目标模型支持负向提示（negativePrompt）时可补充常见画面问题，不支持时（如 Runway Gen-4）可忽略。'
+    );
   }
   if (!Array.isArray(shot.checks) || shot.checks.length === 0) {
     warnings.push('本镜没有验收 check，盲评无法给出命中判定。');

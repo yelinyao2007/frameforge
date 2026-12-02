@@ -76,6 +76,7 @@ npm start
 ├── docs/
 │   ├── design.md
 │   ├── harness.md
+│   ├── model-input-notes.md
 │   └── qoder-development-log.md
 ├── package.json
 └── README.md
@@ -117,6 +118,7 @@ node scripts/score.mjs <文件> --json   # JSON 输出
 
 - `docs/design.md`：架构、数据契约、拆镜 / 编辑 / 重拆 / packet / 盲评 / 指标、取舍与限制。
 - `docs/harness.md`：实验协议、评分口径、导出复算、异常处理。
+- `docs/model-input-notes.md`：Runway / Kling / Veo / Sora 的输入差异、事实与推断、字段映射和待验证项。
 - `harness/README.md`：harness 文件与本地步骤。
 - `harness/scoring-example.md`：独立评分示例期望值。
 - `docs/qoder-development-log.md`：Qoder 实际开发记录、测试输出与提交哈希。
