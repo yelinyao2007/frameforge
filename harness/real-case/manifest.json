@@ -1,0 +1,1382 @@
+{
+  "schemaVersion": 1,
+  "kind": "frameforge-real-case-manifest",
+  "caseId": "ye-gong-hao-long",
+  "title": "叶公好龙（本地授权演示素材）",
+  "generatedAt": "2026-12-02T10:49:02Z",
+  "mediaRoot": {
+    "env": "FRAMEFORGE_MEDIA_ROOT",
+    "pathBase": "relative to FRAMEFORGE_MEDIA_ROOT",
+    "absolutePathsIncluded": false
+  },
+  "publicRepo": {
+    "contains": [
+      "harness/real-case/manifest.json",
+      "harness/real-case/README.md",
+      "harness/real-case/verify.mjs"
+    ],
+    "excludes": [
+      "all .mp4 originals",
+      "all .png originals",
+      "剧本.md body",
+      "提示词.txt body",
+      "叶公好龙_完善提示词.txt body",
+      "旁白字幕.srt body",
+      "contact sheets / thumbnails",
+      "any copy of the originals"
+    ],
+    "note": "Only relative-path metadata and SHA-256 hashes are published. No media or text body is copied."
+  },
+  "counts": {
+    "declared": {
+      "mp4": 26,
+      "png": 8,
+      "markdown": 1,
+      "txt": 2,
+      "srt": 1,
+      "total": 38
+    },
+    "actual": {
+      "mp4": 26,
+      "png": 8,
+      "markdown": 1,
+      "txt": 2,
+      "srt": 1,
+      "total": 38
+    },
+    "match": true,
+    "notes": "User-reported 26 MP4 / 8 PNG / 14-segment 剧本.md / 2 prompt txt / 1 SRT matches the filesystem."
+  },
+  "mappingPolicy": {
+    "filenameIsHintOnly": true,
+    "visualVerificationUsedFor": [
+      "04.mp4",
+      "4-1.mp4",
+      "第四段.png",
+      "第四段白模.mp4"
+    ],
+    "unmappedPolicy": "cgt-* and sample/reference files are not assigned to a segment.",
+    "abPolicy": "No file is labelled A/B, first-take, success, or original/per-shot based on filename."
+  },
+  "files": [
+    {
+      "id": "video-01",
+      "relativePath": "01.mp4",
+      "type": "video",
+      "bytes": 9605032,
+      "sha256": "d2967d20448add18a29bcf0de63a75d92bdbe1ad776efb5220210ad1c894b899",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 1,
+      "filenameSegmentHint": 1,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "Back-to-camera man before a large dragon mural; slow pull-out; sampled frames consistent with script segment 1.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-02",
+      "relativePath": "02.mp4",
+      "type": "video",
+      "bytes": 5987944,
+      "sha256": "bf7f195f2ede52e12fd84a25f1b51a39dbafd1688885048f998389dd8a77069c",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 8.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 193
+      },
+      "segment": 2,
+      "filenameSegmentHint": 2,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "Macro of a finger tracing a dragon-shaped hook; sampled frames consistent with script segment 2.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-03",
+      "relativePath": "03.mp4",
+      "type": "video",
+      "bytes": 7233801,
+      "sha256": "598a0816ed88ef1713c3ee1d2dee8f15c6d7106707d2b1958f94653f2cb35d92",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 8.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 193
+      },
+      "segment": 3,
+      "filenameSegmentHint": 3,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "notes": "Duration 8.064s is shorter than script segment 3 (10s); mapping remains filename-only.",
+      "visualAssessment": "Man at a table aligning three dragon-shaped objects; sampled frames consistent with script segment 3.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-04",
+      "relativePath": "04.mp4",
+      "type": "video",
+      "bytes": 5409570,
+      "sha256": "047f7dc1db21ee8e031ff79eb3c298127ea314defb68d0de191605cde8f3fbf0",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 4,
+      "filenameSegmentHint": 4,
+      "classification": "historical-candidate",
+      "mappingConfidence": "visual-script-match",
+      "mappingBasis": "visual comparison with script segment 4 and both prompt variants",
+      "role": "historical-candidate",
+      "notes": "Historical candidate, not a verified generation record; cannot prove A/B, order, or first-take.",
+      "visualAssessment": "Low-angle fixed exterior; man in a red robe under the eaves, carved dragon overhead, bright overexposed sky, squint/smile; matches script segment 4.",
+      "provenance": "user-provided local demo asset; no generation record",
+      "audioCheck": {
+        "stream": "AAC stereo 32kHz",
+        "meanVolumeDb": -27.1,
+        "maxVolumeDb": -5.5,
+        "speechTranscription": "not attempted"
+      }
+    },
+    {
+      "id": "video-05-2",
+      "relativePath": "05-2.mp4",
+      "type": "video",
+      "bytes": 2234045,
+      "sha256": "07808b2270ef0ce9ef0132cb5c7c09a3e06c5ac64eec69b00b7628615e236241",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 4.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 97
+      },
+      "segment": null,
+      "filenameSegmentHint": 5,
+      "classification": "uncertain",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "filename hint contradicted by sampled frames",
+      "role": "uncertain",
+      "notes": "Filename suggests segment 5; visual evidence does not support it. Keep out of segment 5 candidates.",
+      "visualAssessment": "Low-angle courtyard/eave shot; man standing under a carved dragon; no table, cup, or mural; does not match script segment 5. Composition resembles segment 4 but duration is only 4.064s; do not map without confirmation.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-05",
+      "relativePath": "05.mp4",
+      "type": "video",
+      "bytes": 5533892,
+      "sha256": "de9147bdca40a2a786e0c17c4ac5071d66bfbdab3c57d120061ef9af9cf0bcdf",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 5,
+      "filenameSegmentHint": 5,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "notes": "Duration 9.056s vs script segment 5 (8s); filename-only.",
+      "visualAssessment": "Seated man raising a cup toward a dragon mural; sampled frames consistent with script segment 5.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-06",
+      "relativePath": "06.mp4",
+      "type": "video",
+      "bytes": 8316198,
+      "sha256": "0ba1d3ca24857c6c4b0605dc9e8f666df2d31209bc960175fc09383632aa7d39",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 6,
+      "filenameSegmentHint": 6,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "notes": "Duration 9.056s vs script segment 6 (10s); filename-only.",
+      "visualAssessment": "Cloud deck, a huge shadow, and a hole in the clouds; sampled frames consistent with script segment 6.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-07-1",
+      "relativePath": "07-1.mp4",
+      "type": "video",
+      "bytes": 5547520,
+      "sha256": "e78831b219da433e21cb65e744eb976ce867d06c84fe8ae78cc1553149896420",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 7,
+      "filenameSegmentHint": 7,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "notes": "Only segment 7 file present; no 07.mp4. Filename-only mapping.",
+      "visualAssessment": "Man with a cup near a dark lattice window as light changes; sampled frames consistent with script segment 7.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-08",
+      "relativePath": "08.mp4",
+      "type": "video",
+      "bytes": 8203836,
+      "sha256": "6e9f80086333a6577eacda8865316628b98818e44e9b0f8be748f44fd07bc8c8",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 8,
+      "filenameSegmentHint": 8,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "notes": "Duration 9.056s vs script segment 8 (10s); filename-only.",
+      "visualAssessment": "Man with a cup in a dark hall; a dragon head enters at the window; sampled frames consistent with script segment 8.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-09",
+      "relativePath": "09.mp4",
+      "type": "video",
+      "bytes": 6920490,
+      "sha256": "a2bf578c3ffc250cb29f6bea4fe7c1d1ea06e150efcb35b4b46106d08ba3ee20",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 9,
+      "filenameSegmentHint": 9,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "Close-up of hands and a cup with a dragon head in the background; sampled frames consistent with script segment 9.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-10",
+      "relativePath": "10.mp4",
+      "type": "video",
+      "bytes": 11435731,
+      "sha256": "ae3c89bad03536cfe48c312ff07e745de9592ddbfef735a11ac0639945a1ad57",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 10.08,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 241
+      },
+      "segment": 10,
+      "filenameSegmentHint": 10,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "Dragon tail sweeping across the hall, overturning furniture; sampled frames consistent with script segment 10.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-11",
+      "relativePath": "11.mp4",
+      "type": "video",
+      "bytes": 8495785,
+      "sha256": "c245ff15db01a6d3c6e6883fdca139c42de8cff01494b9e9035445e8e8297f50",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 8.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 193
+      },
+      "segment": 11,
+      "filenameSegmentHint": 11,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "Over-shoulder dragon head and man face; sampled frames consistent with script segment 11.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-12",
+      "relativePath": "12.mp4",
+      "type": "video",
+      "bytes": 14647568,
+      "sha256": "c117dc286d162b06770725b8b8dab4c5c6a3b20651f4c1fb9d70dc617026ecbe",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 10.08,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 241
+      },
+      "segment": 12,
+      "filenameSegmentHint": 12,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "Man overturns a table and rushes to a side door; sampled frames consistent with script segment 12.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-13",
+      "relativePath": "13.mp4",
+      "type": "video",
+      "bytes": 7393950,
+      "sha256": "7218d35b208af355b098cc825a833efe20c6a14b34d3f439a4bc825a6f509733",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 13,
+      "filenameSegmentHint": 13,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "High-angle courtyard; man crawls and runs across stone paving; sampled frames consistent with script segment 13.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-14",
+      "relativePath": "14.mp4",
+      "type": "video",
+      "bytes": 10840647,
+      "sha256": "ac920fe1ba0f8c41cc74dc962cfc36c92c1d7793669bd2c23436ebea83b92438",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 12.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 289
+      },
+      "segment": 14,
+      "filenameSegmentHint": 14,
+      "classification": "segment-candidate",
+      "mappingConfidence": "filename-only",
+      "mappingBasis": "filename only",
+      "role": "segment-candidate",
+      "visualAssessment": "Empty wrecked hall, dragon mural intact, slow pull-out; sampled frames consistent with script segment 14.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-4-1",
+      "relativePath": "4-1.mp4",
+      "type": "video",
+      "bytes": 5240311,
+      "sha256": "0743b4608776daa578a3dfc6f9f68be40834b73c03b569b2c04bcbfce764d09b",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.056,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 217
+      },
+      "segment": 4,
+      "filenameSegmentHint": 4,
+      "classification": "historical-candidate",
+      "mappingConfidence": "visual-script-match",
+      "mappingBasis": "visual comparison with script segment 4 and both prompt variants",
+      "role": "historical-candidate",
+      "notes": "Historical candidate, not a verified generation record; cannot prove A/B, order, or first-take.",
+      "visualAssessment": "Low-angle fixed shot; tighter profile of the man and carved dragon; squint/smile; matches script segment 4.",
+      "provenance": "user-provided local demo asset; no generation record",
+      "audioCheck": {
+        "stream": "AAC stereo 32kHz",
+        "meanVolumeDb": -31.7,
+        "maxVolumeDb": -6.9,
+        "speechTranscription": "not attempted"
+      }
+    },
+    {
+      "id": "video-cgt-foxbt",
+      "relativePath": "cgt-20261118200940-foxbt.mp4",
+      "type": "video",
+      "bytes": 5788618,
+      "sha256": "de1355d5950b96567ba9df7564386348b0678578d7b0b9735bf34861072509ae",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 8.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 193
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "unmapped",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "none; filename has capture timestamp only",
+      "role": "unmapped",
+      "visualAssessment": "Man at a lattice window with a dragon-head shadow; resembles a window/dragon beat but has no unique segment mapping.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-cgt-5s713",
+      "relativePath": "cgt-20261118210947-5s713.mp4",
+      "type": "video",
+      "bytes": 6004650,
+      "sha256": "2259348e3dfef6d23a2748441cc53794ee0858039df4908cdfb730379ba25d89",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 8.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 193
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "unmapped",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "none; filename has capture timestamp only",
+      "role": "unmapped",
+      "visualAssessment": "Man at a lattice window with a dragon shadow; similar to cgt-foxbt but no unique segment mapping.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-cgt-1075h",
+      "relativePath": "cgt-20261118211734-1075h.mp4",
+      "type": "video",
+      "bytes": 11707889,
+      "sha256": "054f81ff4651d919632cb77f8338541c8dc45e139570f26d1733af6cccc13ec8",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 12.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 289
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "unmapped",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "none; filename has capture timestamp only",
+      "role": "unmapped",
+      "visualAssessment": "Wide hall with a long dragon body/tail sweeping through; resembles segment 10 but is not mapped.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-cgt-36ca1",
+      "relativePath": "cgt-20261118212242-36ca1.mp4",
+      "type": "video",
+      "bytes": 7813803,
+      "sha256": "7c46368a72e0eda73a8b9294f9f14df7f67a101e843714be983e501eb7202d08",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 7.072,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 169
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "unmapped",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "none; filename has capture timestamp only",
+      "role": "unmapped",
+      "visualAssessment": "Dragon face close-up/roar; resembles a confrontation beat but is not mapped.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-cgt-4e15t",
+      "relativePath": "cgt-20261120000008-4e15t.mp4",
+      "type": "video",
+      "bytes": 11773314,
+      "sha256": "68613d0175aaa044b5c41c336f25e370118f72971ec034a9f2863f63bed54398",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 12.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 289
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "unmapped",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "none; filename has capture timestamp only",
+      "role": "unmapped",
+      "visualAssessment": "Hall with dragon body/tail and the man; no unique segment mapping.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "video-cgt-1ks3n",
+      "relativePath": "cgt-20261120001238-1ks3n.mp4",
+      "type": "video",
+      "bytes": 11448839,
+      "sha256": "d6705819bf1207cfd190ac8f70c2c9a8a39b766b680492fbbbd5608dbc500860",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 12.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 289
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "unmapped",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "none; filename has capture timestamp only",
+      "role": "unmapped",
+      "visualAssessment": "Hall with dragon head/body and the man; no unique segment mapping.",
+      "provenance": "user-provided local demo asset; no generation record"
+    },
+    {
+      "id": "image-character-red-a",
+      "relativePath": "ChatGPT Image Nov 13, 2026, 09_56_28 PM.png",
+      "type": "image",
+      "bytes": 3584306,
+      "sha256": "05f00e125154cb5a500afb28ec30d2d62e032f88aa03ae0c708e653ba9325a3f",
+      "hashScope": "file",
+      "media": {
+        "width": 1672,
+        "height": 941,
+        "mode": "RGB",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "visual inspection",
+      "role": "character-reference",
+      "visualAssessment": "Character turnaround: four views plus face close-up; red robe; character reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "text-script",
+      "relativePath": "剧本.md",
+      "type": "text",
+      "bytes": 5770,
+      "sha256": "8cbb30920751b6c5695aee811872fd258fb22c517d4b36fa52696c6cf5a8da65",
+      "hashScope": "file",
+      "text": {
+        "lines": 222,
+        "chars": 2634,
+        "encoding": "utf-8-sig",
+        "segmentCount": 14
+      },
+      "classification": "source-text",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "content inspection",
+      "role": "script",
+      "notes": "14 segments; body not copied.",
+      "provenance": "user-provided local demo asset; source text; body not copied",
+      "segment4": {
+        "lineStart": 53,
+        "lineEnd": 62,
+        "byteOffset": 1506,
+        "byteLength": 277,
+        "heading": "段4（0–9秒）｜叶府庭院·日",
+        "segmentSha256": "b9a1478fa2ad518833b6b1783f2063f3691c5762a23f4e00da40f54fc18c5009"
+      }
+    },
+    {
+      "id": "image-character-red-b",
+      "relativePath": "叶公_彩铅_01.png",
+      "type": "image",
+      "bytes": 3584306,
+      "sha256": "05f00e125154cb5a500afb28ec30d2d62e032f88aa03ae0c708e653ba9325a3f",
+      "hashScope": "file",
+      "media": {
+        "width": 1672,
+        "height": 941,
+        "mode": "RGB",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "visual inspection",
+      "role": "character-reference",
+      "notes": "Duplicate SHA-256; do not publish.",
+      "visualAssessment": "Byte-identical copy of ChatGPT Image Nov 13, 2026, 09_56_28 PM.png; character turnaround reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "text-prompt-refined",
+      "relativePath": "叶公好龙_完善提示词.txt",
+      "type": "text",
+      "bytes": 36257,
+      "sha256": "6f66518c0222fb859001c2db2dc1f3d124e88f51018fb93974755a6706857a0b",
+      "hashScope": "file",
+      "text": {
+        "lines": 252,
+        "chars": 13032,
+        "encoding": "utf-8-sig",
+        "segmentCount": 14
+      },
+      "classification": "source-text",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "content inspection",
+      "role": "prompt",
+      "notes": "14 segment prompts; refined variant; body not copied.",
+      "provenance": "user-provided local demo asset; source text; body not copied",
+      "segment4": {
+        "lineStart": 55,
+        "lineEnd": 72,
+        "byteOffset": 7424,
+        "byteLength": 2177,
+        "heading": "第4段｜檐上之龙｜9秒",
+        "version": "refined",
+        "segmentSha256": "834e3905fe8b0c065e6b3cacae28d0fd48a5c03916f870764ce6e452af91b834"
+      }
+    },
+    {
+      "id": "image-dragon-b",
+      "relativePath": "图片节点 (1).png",
+      "type": "image",
+      "bytes": 12350478,
+      "sha256": "d8704c265b54cc4fa9b96c7f7a1824748e6899d12277d74a2c56cb1666095693",
+      "hashScope": "file",
+      "media": {
+        "width": 3840,
+        "height": 2160,
+        "mode": "RGB",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "visual inspection",
+      "role": "dragon-reference",
+      "visualAssessment": "Dragon model sheet: full body plus head close-up on gray; dragon reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "image-character-dark",
+      "relativePath": "图片节点-1.png",
+      "type": "image",
+      "bytes": 13104300,
+      "sha256": "a32ea4629d9c4953e953225e10e2289ef86f85e923efe1cf4e9f9a657c6c6000",
+      "hashScope": "file",
+      "media": {
+        "width": 3840,
+        "height": 2160,
+        "mode": "RGB",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "visual inspection",
+      "role": "character-reference",
+      "visualAssessment": "Character turnaround: four views plus face close-up; darker robe; alternate character reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "image-dragon-a",
+      "relativePath": "图片节点.png",
+      "type": "image",
+      "bytes": 12350478,
+      "sha256": "d8704c265b54cc4fa9b96c7f7a1824748e6899d12277d74a2c56cb1666095693",
+      "hashScope": "file",
+      "media": {
+        "width": 3840,
+        "height": 2160,
+        "mode": "RGB",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "visual inspection",
+      "role": "dragon-reference",
+      "notes": "Duplicate SHA-256; do not publish.",
+      "visualAssessment": "Byte-identical copy of 图片节点 (1).png; dragon model reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "image-scene-lobby",
+      "relativePath": "场景.png",
+      "type": "image",
+      "bytes": 4122689,
+      "sha256": "ddd0fc22d1a461db1616167422c7092aed10fe34df27874b18fee55ed31562cd",
+      "hashScope": "file",
+      "media": {
+        "width": 2560,
+        "height": 1440,
+        "mode": "RGB",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "visual inspection",
+      "role": "scene-reference",
+      "visualAssessment": "Interior set/lobby with lattice window, table, and candles; scene reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "text-prompt-base",
+      "relativePath": "提示词.txt",
+      "type": "text",
+      "bytes": 19287,
+      "sha256": "e4fc766ddd2fbda0a8cfd10c220661043e3929ffed3f6b14bcb7e5a5b3ce58da",
+      "hashScope": "file",
+      "text": {
+        "lines": 240,
+        "chars": 7239,
+        "encoding": "utf-8-sig",
+        "segmentCount": 14
+      },
+      "classification": "source-text",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "content inspection",
+      "role": "prompt",
+      "notes": "14 segment prompts; body not copied.",
+      "provenance": "user-provided local demo asset; source text; body not copied",
+      "segment4": {
+        "lineStart": 48,
+        "lineEnd": 65,
+        "byteOffset": 3964,
+        "byteLength": 1270,
+        "heading": "第4段｜檐上之龙｜9秒",
+        "version": "base",
+        "segmentSha256": "be3385cebf99a7327fe507943c7a5cfdc2a44880f03ca6379cec99d880d38323"
+      }
+    },
+    {
+      "id": "text-srt",
+      "relativePath": "旁白字幕.srt",
+      "type": "text",
+      "bytes": 310,
+      "sha256": "5e78c19e6e6e3f80969cf8cd4696cc708bb743162b4b7a7d9f8b5ec70f21655f",
+      "hashScope": "file",
+      "text": {
+        "lines": 19,
+        "chars": 216,
+        "encoding": "utf-8-sig",
+        "cueCount": 5,
+        "durationSec": 14.8
+      },
+      "classification": "source-text",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "content inspection",
+      "role": "subtitle",
+      "notes": "5 cues; ends at 14.8s; body not copied.",
+      "provenance": "user-provided local demo asset; source text; body not copied"
+    },
+    {
+      "id": "image-cup",
+      "relativePath": "杯子图.png",
+      "type": "image",
+      "bytes": 58605,
+      "sha256": "d89e6cb96ca234c991accfd985a0bada79a252a5cae1dabe8c53cb20f286b1fd",
+      "hashScope": "file",
+      "media": {
+        "width": 240,
+        "height": 320,
+        "mode": "RGBA",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "not-applicable",
+      "mappingBasis": "visual inspection",
+      "role": "prop-reference",
+      "visualAssessment": "Small RGBA cutout of a hand holding a bronze cup; prop reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "video-sample",
+      "relativePath": "样片.mp4",
+      "type": "video",
+      "bytes": 5619423,
+      "sha256": "1a7fe7e45a88e621bcd7c80f3fa3e88bfa084e4396ba053cc352d9be1c581339",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 15.511,
+        "width": 640,
+        "height": 368,
+        "fps": 30.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 44100,
+        "nbFrames": 465
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "visual inspection; not a segment candidate",
+      "role": "sample-reference",
+      "notes": "Do not treat as formal A/B; no generation record.",
+      "visualAssessment": "15.5s montage-like edit: man toasting a cup, dark dragon descent, subtitle text, black; not a single-segment candidate.",
+      "provenance": "user-provided local demo asset; no generation record",
+      "audioCheck": {
+        "stream": "AAC stereo 44.1kHz",
+        "meanVolumeDb": -17.9,
+        "maxVolumeDb": -1.8,
+        "speechTranscription": "not attempted"
+      }
+    },
+    {
+      "id": "video-sample-silent",
+      "relativePath": "样片无声版.mp4",
+      "type": "video",
+      "bytes": 969419,
+      "sha256": "fae9cdf5d35093e35df04f438256d098e0784cb231d82828271e52f01b1e314c",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 15.264,
+        "width": 640,
+        "height": 368,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 362
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "visual inspection; not a segment candidate",
+      "role": "sample-reference",
+      "notes": "Filename says silent, but an AAC track is present and not digitally silent; audio content not transcribed.",
+      "visualAssessment": "Same apparent edit as 样片.mp4 at 24fps/15.264s; not a single-segment candidate.",
+      "provenance": "user-provided local demo asset; no generation record",
+      "audioCheck": {
+        "stream": "AAC stereo 32kHz",
+        "meanVolumeDb": -21.3,
+        "maxVolumeDb": -4.5,
+        "note": "not digitally silent despite filename",
+        "speechTranscription": "not attempted"
+      }
+    },
+    {
+      "id": "video-generated",
+      "relativePath": "生成视频.mp4",
+      "type": "video",
+      "bytes": 3252399,
+      "sha256": "62e300e45cbdf9367b71368d8b6c52fdc72d3a1b5834d17fea8082af4ea81ac7",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 4.064,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": "aac",
+        "hasAudio": true,
+        "audioChannels": 2,
+        "audioSampleRate": 32000,
+        "nbFrames": 97
+      },
+      "segment": null,
+      "filenameSegmentHint": null,
+      "classification": "reference",
+      "mappingConfidence": "unknown",
+      "mappingBasis": "visual inspection; not a segment candidate",
+      "role": "generated-reference",
+      "notes": "Not a formal A/B attempt; quiet AAC track present.",
+      "visualAssessment": "4s close-up of a finger on a dragon hook; resembles segment 2 but is reference only.",
+      "provenance": "user-provided local demo asset; no generation record",
+      "audioCheck": {
+        "stream": "AAC stereo 32kHz",
+        "meanVolumeDb": -42.2,
+        "maxVolumeDb": -22.4,
+        "note": "very quiet track",
+        "speechTranscription": "not attempted"
+      }
+    },
+    {
+      "id": "image-seg4-blockout",
+      "relativePath": "第四段.png",
+      "type": "image",
+      "bytes": 1357905,
+      "sha256": "e1d0eb46abdce923bff7f607297126b51406733d10ced4ba4426a18a9bbf6d9c",
+      "hashScope": "file",
+      "media": {
+        "width": 2541,
+        "height": 1300,
+        "mode": "RGBA",
+        "format": "PNG"
+      },
+      "segment": null,
+      "filenameSegmentHint": 4,
+      "classification": "reference",
+      "mappingConfidence": "visual-script-match",
+      "mappingBasis": "filename + white-box layout resembles segment 4; reference only",
+      "role": "previs-reference",
+      "visualAssessment": "White-box still of courtyard/eave/window with carved dragon silhouette; segment 4 previs reference.",
+      "provenance": "user-provided local demo asset; visual reference; no generation record"
+    },
+    {
+      "id": "video-seg4-blockout",
+      "relativePath": "第四段白模.mp4",
+      "type": "video",
+      "bytes": 143870,
+      "sha256": "d45f9336bf6f3fd9a79f8e443dfefdc7a797d17dfb38144b4e4104c65625e69f",
+      "hashScope": "file",
+      "media": {
+        "durationSec": 9.0,
+        "width": 1280,
+        "height": 720,
+        "fps": 24.0,
+        "videoCodec": "h264",
+        "audioCodec": null,
+        "hasAudio": false,
+        "audioChannels": null,
+        "audioSampleRate": null,
+        "nbFrames": 216
+      },
+      "segment": null,
+      "filenameSegmentHint": 4,
+      "classification": "reference",
+      "mappingConfidence": "visual-script-match",
+      "mappingBasis": "filename + white-box layout resembles segment 4; reference only",
+      "role": "previs-reference",
+      "notes": "No audio stream; not a formal A/B attempt.",
+      "visualAssessment": "9s white-box previs/blockout of a courtyard/eave with a mannequin; resembles segment 4 layout; not a rendered candidate.",
+      "provenance": "user-provided local demo asset; no generation record"
+    }
+  ],
+  "segments": [
+    {
+      "segment": 1,
+      "candidates": [
+        "video-01"
+      ],
+      "confidence": "filename-only"
+    },
+    {
+      "segment": 2,
+      "candidates": [
+        "video-02"
+      ],
+      "confidence": "filename-only"
+    },
+    {
+      "segment": 3,
+      "candidates": [
+        "video-03"
+      ],
+      "confidence": "filename-only",
+      "note": "duration 8.064s vs script 10s"
+    },
+    {
+      "segment": 4,
+      "candidates": [
+        "video-04",
+        "video-4-1"
+      ],
+      "confidence": "visual-script-match",
+      "status": "two historical candidates"
+    },
+    {
+      "segment": 5,
+      "candidates": [
+        "video-05"
+      ],
+      "uncertain": [
+        "video-05-2"
+      ],
+      "confidence": "filename-only",
+      "note": "05-2 visually does not match segment 5"
+    },
+    {
+      "segment": 6,
+      "candidates": [
+        "video-06"
+      ],
+      "confidence": "filename-only",
+      "note": "duration 9.056s vs script 10s"
+    },
+    {
+      "segment": 7,
+      "candidates": [
+        "video-07-1"
+      ],
+      "confidence": "filename-only",
+      "note": "no 07.mp4"
+    },
+    {
+      "segment": 8,
+      "candidates": [
+        "video-08"
+      ],
+      "confidence": "filename-only",
+      "note": "duration 9.056s vs script 10s"
+    },
+    {
+      "segment": 9,
+      "candidates": [
+        "video-09"
+      ],
+      "confidence": "filename-only"
+    },
+    {
+      "segment": 10,
+      "candidates": [
+        "video-10"
+      ],
+      "confidence": "filename-only"
+    },
+    {
+      "segment": 11,
+      "candidates": [
+        "video-11"
+      ],
+      "confidence": "filename-only"
+    },
+    {
+      "segment": 12,
+      "candidates": [
+        "video-12"
+      ],
+      "confidence": "filename-only"
+    },
+    {
+      "segment": 13,
+      "candidates": [
+        "video-13"
+      ],
+      "confidence": "filename-only"
+    },
+    {
+      "segment": 14,
+      "candidates": [
+        "video-14"
+      ],
+      "confidence": "filename-only"
+    }
+  ],
+  "segment4": {
+    "script": {
+      "relativePath": "剧本.md",
+      "lineStart": 53,
+      "lineEnd": 62,
+      "heading": "段4（0–9秒）｜叶府庭院·日",
+      "segmentSha256": "b9a1478fa2ad518833b6b1783f2063f3691c5762a23f4e00da40f54fc18c5009",
+      "byteOffset": 1506,
+      "byteLength": 277
+    },
+    "prompts": [
+      {
+        "relativePath": "提示词.txt",
+        "version": "base",
+        "lineStart": 48,
+        "lineEnd": 65,
+        "heading": "第4段｜檐上之龙｜9秒",
+        "segmentSha256": "be3385cebf99a7327fe507943c7a5cfdc2a44880f03ca6379cec99d880d38323",
+        "byteOffset": 3964,
+        "byteLength": 1270
+      },
+      {
+        "relativePath": "叶公好龙_完善提示词.txt",
+        "version": "refined",
+        "lineStart": 55,
+        "lineEnd": 72,
+        "heading": "第4段｜檐上之龙｜9秒",
+        "segmentSha256": "834e3905fe8b0c065e6b3cacae28d0fd48a5c03916f870764ce6e452af91b834",
+        "byteOffset": 7424,
+        "byteLength": 2177
+      }
+    ],
+    "candidates": [
+      {
+        "id": "video-04",
+        "relativePath": "04.mp4",
+        "match": "match",
+        "evidence": [
+          "low-angle fixed exterior",
+          "red-robed man under the eaves",
+          "carved dragon overhead",
+          "bright overexposed sky",
+          "squint/smile at 8.4s",
+          "no hard cut at scene threshold 0.3"
+        ],
+        "audioCheck": {
+          "stream": "AAC stereo 32kHz",
+          "meanVolumeDb": -27.1,
+          "maxVolumeDb": -5.5,
+          "speechTranscription": "not attempted"
+        },
+        "provenance": "historical candidate; no generation record"
+      },
+      {
+        "id": "video-4-1",
+        "relativePath": "4-1.mp4",
+        "match": "match",
+        "evidence": [
+          "low-angle fixed exterior",
+          "tighter profile of the man",
+          "carved dragon at upper right",
+          "bright sky",
+          "squint/smile at 8.4s",
+          "no hard cut at scene threshold 0.3"
+        ],
+        "audioCheck": {
+          "stream": "AAC stereo 32kHz",
+          "meanVolumeDb": -31.7,
+          "maxVolumeDb": -6.9,
+          "speechTranscription": "not attempted"
+        },
+        "provenance": "historical candidate; no generation record"
+      }
+    ],
+    "conclusion": "Both 04.mp4 and 4-1.mp4 visually match script segment 4 and prompt segment 4. Treat them as two historical candidates for one shot, not as A/B, first-take, or ordered outputs. No generation log is present.",
+    "limitations": [
+      "Contact-sheet and scene-change inspection, not full real-time playback.",
+      "Audio content was not transcribed.",
+      "No generation log, prompt input, model name, seed, or take order."
+    ]
+  },
+  "relations": [
+    {
+      "relation": "same-shot-historical-candidates",
+      "ids": [
+        "video-04",
+        "video-4-1"
+      ],
+      "note": "Two candidates for segment 4; no A/B/order/first-take inference."
+    },
+    {
+      "relation": "filename-hint-conflict",
+      "ids": [
+        "video-05-2"
+      ],
+      "note": "Filename suggests segment 5; sampled frames show courtyard/eave without table, cup, or mural; keep uncertain."
+    },
+    {
+      "relation": "only-segment-7-file",
+      "ids": [
+        "video-07-1"
+      ],
+      "note": "No 07.mp4 exists; 07-1 is the only segment 7 file."
+    },
+    {
+      "relation": "apparent-same-edit",
+      "ids": [
+        "video-sample",
+        "video-sample-silent"
+      ],
+      "note": "Same apparent edit at different fps/duration; not frame-accurate verified."
+    },
+    {
+      "relation": "duplicate-image",
+      "ids": [
+        "image-character-red-a",
+        "image-character-red-b"
+      ],
+      "note": "Byte-identical SHA-256."
+    },
+    {
+      "relation": "duplicate-image",
+      "ids": [
+        "image-dragon-a",
+        "image-dragon-b"
+      ],
+      "note": "Byte-identical SHA-256."
+    },
+    {
+      "relation": "previs-pair",
+      "ids": [
+        "image-seg4-blockout",
+        "video-seg4-blockout"
+      ],
+      "note": "White-box still/video reference for segment 4; not candidates."
+    }
+  ],
+  "integrationNeeds": {
+    "mediaRoot": "FRAMEFORGE_MEDIA_ROOT; resolve manifest relative paths under this root only.",
+    "videoStreaming": "Serve media with HTTP Range (206), Accept-Ranges: bytes, video/mp4; do not read whole files into memory.",
+    "blindPlayback": "Use neutral candidate labels and opaque routes; do not expose filenames or arm labels in the blind card.",
+    "projectSeed": "Add a historical-candidate mode with nullable arm or candidateLabel; current A/B-only arm cannot represent these two segment-4 files.",
+    "safety": "No media upload, no external fetch, no paid batch; verify only local files."
+  },
+  "unverified": [
+    "Whether 04 and 4-1 came from the same model/settings or which came first.",
+    "Whether either segment-4 file was a first take.",
+    "Narration/environment content in 04, 4-1, 样片, 样片无声版, 生成视频 (not transcribed).",
+    "Exact generation provenance of cgt-* files; filenames only contain capture timestamps.",
+    "Whether 05-2 is a segment-4 alternate, a test shot, or something else.",
+    "Whether 样片 and 样片无声版 are frame-identical edits."
+  ]
+}
