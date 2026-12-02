@@ -30,6 +30,8 @@
 6. 盲评批次不显示组别、登记表、统计与揭晓区，避免从其他区域推断 A/B。
 7. 独立评分脚本不 import 页面评分实现，独立复算同一公式。
 8. 零付费调用；样片可留空，只验证输入对照流程。
+9. 整本重拆按原文内容匹配：先配对所有精确原文，再按字符二元组 Dice 相似度配对不低于 0.72 的近似原文；数字区间不单独构成匹配，只用于重复原文的距离消歧。
+10. 重拆预览生成稳定 token，应用必须携带 `expectedPreviewToken`；缺失或过期均拒绝写入，过期时附最新预览。页面在预览 / 应用前冲刷剧本 debounce，项目任何变更后清除待应用预览并提示重新预览。
 
 ## 3. 实现过程
 
@@ -171,6 +173,76 @@ EVENTS exceptions=0 consoleErrors=0 logErrors=0
 
 临时烟测脚本与截图仍位于 Git 忽略目录，不随仓库分发。
 
+### 4.6 B1 / B2 重拆匹配与预览失效修复
+
+先在被 Git 忽略的 `.tmp` 目录写最小复现脚本 `repro-resplit.mjs`，修复前实际运行并保存输出，确认两个阻断缺陷：
+
+```text
+=== B1：移走首场后重拆 ===
+预览 counts： { total: 1, keep: 1, add: 0, remove: 1 }
+预览 items： 移除第二场；保留项为旧第一场，sourceChanged: true
+apply ok： true
+应用后镜头： id=shot-3ac5fa664856（旧第一场），quote 已替换为第二场原文
+第二场原文被保留为镜头 id=shot-3ac5fa664856（期望 shot-29618f5658fe）
+ID/字段是否仍属于第二镜：否（B1 错配）
+残留 attempt：1 [attempt-9123a8130d5e → shot-29618f5658fe]
+validateProject： [{"path":"attempts[1].shotId","message":"引用了不存在的镜头"}]
+normalizeProject 失败： 项目数据校验失败（1 项）
+
+=== B2：预览后项目变化再应用 ===
+预览 token： undefined
+无 token 应用是否成功： true
+是否返回 stale-preview： 否
+携带旧预览 token 应用：
+  ok = true , code = (none)
+  预览时 counts = { total: 2, keep: 2, add: 0, remove: 0 }
+  实际应用 counts = { kept: 1, added: 0, removed: 1 }
+  stale 时是否写入： 是（B2 静默应用）
+```
+
+修复后同一复现脚本输出：
+
+```text
+B1 预览 counts： { total: 1, keep: 1, add: 0, remove: 1, removedAttempts: 1, removedReviews: 1 }
+B1 保留项：existingId=shot-5dd6d8738ed6, matchType=exact
+B1 应用后：
+  id=shot-5dd6d8738ed6（第二场），quote 完全一致，revision r2
+  无悬挂 attempt / review：0 / 0（保留镜头的样例与盲评仍在）
+  validateProject：通过
+  normalizeProject：通过
+  preview/apply 一致： {total:1,keep:1,add:0,remove:1,removedAttempts:1,removedReviews:1}
+B2 预览 token： resplit-v1-e3d9e68085bdd626
+B2 无 token 应用： false missing-preview-token
+B2 镜头 revision 变化后旧 token： false stale-preview，返回新 token，未写入
+B2 剧本变化后旧 token： false stale-preview，预览由 keep 2 变为 keep 1 / remove 1，未写入
+B2 token 匹配时应用： true，镜头数 2
+```
+
+实现：
+
+- `src/lib/editing.js`：归一化原文后先做精确一对一匹配；剩余项按字符二元组 Dice 相似度匹配，阈值 0.72；相似度相同再按区间距离、旧镜头顺序、新草稿顺序消歧。移除镜头时先删其 attempts，再删这些 attempts 的 reviews；预览计数增加 `removedAttempts / removedReviews`，移除项增加 `attemptCount / reviewCount`、保留项增加 `matchType / similarity`。
+- 同一构建逻辑生成预览与应用计划。token 覆盖 `scriptText`、rules 的 revision / profile / 目标、镜头 id / revision / 标题 / 场景 / source / 字段 / 锁定 / 引用 / checks、attempts 与 reviews 的引用关系；格式 `resplit-v1-<16 hex>`。`applyResplit` 缺少 token 返回 `missing-preview-token`，不匹配返回 `stale-preview` 并附最新预览，均不写入；应用结果经 `normalizeProject` 校验后返回。
+- `src/web/app.js`：预览 / 应用前冲刷剧本 debounce；预览 DOM 持有当前 token；剧本输入及镜头保存、重抽、参考资产、样片登记、盲评提交、目标调整、删除样例、项目改名等变更都会清除待应用预览并提示重新预览；应用期间禁用按钮、防止重入，成功后清空预览。
+- 测试：新增 `test/resplit.test.js` 5 条，覆盖移走首场保留第二场、区间重叠但文本不同、重复原文消歧、依赖清理与规范化、token 稳定 / 缺失 / 过期 / 结果变化；`test/editing.test.js` 原有重拆用例改为显式携带 token。
+
+复测：
+
+```text
+npm test
+tests 38 / pass 38 / fail 0 / duration_ms 225.5022
+```
+
+headless Chrome 真实页面（1440×1000）：
+
+```text
+拆镜防抖与重拆预览烟测：25/25 checks passed
+全量交互回归：RESULT 32/32 checks passed
+EVENTS exceptions=0 consoleErrors=0 logErrors=0
+导出 / 导入 / 独立复算回归：RESULT 16/16，页面与脚本 B 组首抽率均为 1/8 = 12.5%
+```
+
+临时复现、烟测脚本与截图仍位于 Git 忽略目录，不随仓库分发。
+
 ## 5. 提交记录
 
 | 提交 | 说明 |
@@ -185,6 +257,7 @@ EVENTS exceptions=0 consoleErrors=0 logErrors=0
 | `75f2979` | harness 数据契约说明 |
 | `0242dba` | `README.md`、`docs/design.md`、`docs/harness.md`、本记录 |
 | `7ebfdec` | 画面 prompt / 生成参数分离、负向 warning 条件化、模型输入调研与测试 |
+| `74a88fd` | B1/B2：内容感知重拆、移除依赖清理、稳定预览 token 与页面防漂移；复现与复测见 4.6 |
 
 所有提交均为正常提交，未使用 amend / force push。远端核对见最终交付报告中的 `git fetch`、`git rev-parse`、`git ls-tree` 实际输出。
 
@@ -193,6 +266,9 @@ EVENTS exceptions=0 consoleErrors=0 logErrors=0
 - 未进行任何付费视频生成 / API 调用，也没有自动投递；仓库内没有真实视频样片。
 - 浏览器烟测使用本地临时脚本与 headless Chrome，不是 `npm test` 的一部分，未随仓库分发。
 - 拆镜为启发式规则，复杂剧本可能需要人工调整；没有语义模型。
+- 重拆按归一化原文精确匹配与字符二元组相似度匹配，不做语义理解；大幅改写但语义相同的段落仍可能被视为移除 / 新增。
+- 完全重复的原文无法从内容区分，只能按区间距离和出现顺序消歧；这符合确定性要求，但不代表语义归属。
+- 预览 token 只校验当前会话中的输入一致性，不持久化待应用预览；刷新或跨标签页更新后会重新载入项目并要求重新预览。
 - 盲评为人工填写，没有自动视频质量评分或统计显著性分析。
 - 单项目 localStorage 存储，受浏览器容量限制；大量 packetSnapshot 时需依赖 JSON 备份。
 - 模型输入调研中，Runway Gen-4 指南本次返回 403、Veo 文档抓取失败；相关参数与能力结论仍待人工复核，且未做付费生成验证。
