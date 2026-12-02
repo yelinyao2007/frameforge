@@ -42,8 +42,14 @@
 
         <div class="save-strip">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="save-status">尚未写入本机存储</span>
-          <span class="offline-chip">离线可用 · localStorage</span>
+          <span id="save-status">正在连接本地 API…</span>
+          <span id="api-chip" class="api-chip is-offline">API 未连接</span>
+          <button id="save-retry" class="btn ghost tiny" type="button" data-action="save-retry" hidden>
+            重试连接
+          </button>
+          <button id="migrate-local" class="btn ghost tiny" type="button" data-action="migrate-local" hidden>
+            迁移本机旧项目
+          </button>
         </div>
       </header>
 
@@ -163,8 +169,8 @@
       </main>
 
       <footer class="footer">
-        <span>帧序工坊 FrameForge</span>
-        <span>数据只保存在本机浏览器；不调用任何付费视频 API，不上传样片。</span>
+        <span>帧序工坊 FrameForge · 本地前后端分离</span>
+        <span>页面默认 127.0.0.1:4173，项目经 127.0.0.1:8787 写入 .data/ 文件；不调用付费 API，不上传样片。</span>
       </footer>
     </div>
 

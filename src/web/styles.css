@@ -1,4 +1,4 @@
-/* 帧序工坊 · 本地优先的单页工作台 */
+/* 帧序工坊 · 前后端分离的本地单页工作台 */
 :root {
   --bg: #0e1014;
   --bg-soft: #13161c;
@@ -30,6 +30,10 @@
 
 * {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html {
@@ -205,6 +209,7 @@ body {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 9px;
   padding-top: 12px;
   border-top: 1px dashed rgba(255, 255, 255, 0.08);
@@ -220,7 +225,7 @@ body {
   box-shadow: 0 0 0 4px var(--ok-soft);
 }
 
-.offline-chip {
+.api-chip {
   margin-left: auto;
   padding: 3px 9px;
   border-radius: 999px;
@@ -228,6 +233,23 @@ body {
   color: var(--teal);
   background: var(--teal-soft);
   font-size: 11px;
+}
+
+.api-chip.is-offline {
+  border-color: rgba(224, 122, 122, 0.35);
+  color: #f0a3a3;
+  background: rgba(160, 60, 60, 0.16);
+}
+
+.save-strip:has(.api-chip.is-offline) .status-dot {
+  background: #d97373;
+  box-shadow: 0 0 0 4px rgba(160, 60, 60, 0.18);
+}
+
+.btn.tiny {
+  padding: 3px 9px;
+  font-size: 11px;
+  border-radius: 999px;
 }
 
 /* ---------- 导航 ---------- */

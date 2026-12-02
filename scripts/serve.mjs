@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 帧序工坊本地静态服务器（零依赖）。
- * 只读取仓库内文件，不代理、不上传、不发起任何外部请求。
+ * 只提供 src/ 下的前端文件；不代理 /api，不读取 .data、server 或测试目录。
  */
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const STATIC_ROOT = join(ROOT, 'src');
 const DEFAULT_PORT = Number(process.env.PORT || 4173);
 
 const MIME = {
@@ -28,14 +29,36 @@ const MIME = {
   '.ico': 'image/x-icon'
 };
 
-function resolveInsideRoot(urlPath) {
-  const decoded = decodeURIComponent(urlPath.split('?')[0]);
-  const normalized = normalize(decoded).replace(/^([/\\])+/, '');
-  const full = join(ROOT, normalized);
-  if (full !== ROOT && !full.startsWith(ROOT + sep)) {
-    return null;
+function resolveStaticFile(urlPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath);
+  } catch {
+    return { error: 400 };
   }
-  return full;
+  if (decoded.includes('\0')) {
+    return { error: 400 };
+  }
+  const normalized = normalize(decoded)
+    .replace(/^([/\\])+/, '')
+    .replace(/\\/g, '/');
+  if (!normalized.startsWith('src/') && normalized !== 'src') {
+    return { error: 403 };
+  }
+  const relativePath = normalized === 'src' ? '' : normalized.slice('src/'.length);
+  const cleanRelativePath = relativePath.replace(/[/\\]+$/, '');
+  if (
+    cleanRelativePath
+      .split(/[/\\]/)
+      .some((segment) => !segment || segment.startsWith('.') || segment === '..')
+  ) {
+    return { error: 403 };
+  }
+  const full = join(STATIC_ROOT, relativePath);
+  if (full !== STATIC_ROOT && !full.startsWith(STATIC_ROOT + sep)) {
+    return { error: 403 };
+  }
+  return { filePath: full };
 }
 
 function send(res, status, body, headers = {}) {
@@ -59,11 +82,12 @@ async function handle(req, res) {
     return;
   }
 
-  let filePath = resolveInsideRoot(requestUrl.pathname);
-  if (!filePath) {
-    send(res, 403, '路径不合法');
+  const resolved = resolveStaticFile(requestUrl.pathname);
+  if (resolved.error) {
+    send(res, resolved.error, resolved.error === 400 ? '路径编码不合法' : '路径不允许访问');
     return;
   }
+  let filePath = resolved.filePath;
 
   try {
     const info = await stat(filePath);
@@ -100,9 +124,10 @@ export function startServer(port = DEFAULT_PORT) {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {
       const address = server.address();
-      console.log(`帧序工坊已启动：http://127.0.0.1:${address.port}/`);
+      console.log(`帧序工坊静态前端：http://127.0.0.1:${address.port}/`);
       console.log(`页面入口：http://127.0.0.1:${address.port}/src/web/`);
-      console.log('按 Ctrl+C 停止。所有文件均来自本地仓库，无需联网。');
+      console.log('API 需由 server/main.mjs 独立启动；静态服务器不代理 /api。');
+      console.log('按 Ctrl+C 停止。');
       resolvePromise(server);
     });
   });

@@ -6,6 +6,9 @@
   "description": "帧序工坊：把剧本拆成可独立投喂视频模型的镜头，并用真实样片做盲评验收。",
   "scripts": {
     "start": "node scripts/serve.mjs",
+    "web": "node scripts/serve.mjs",
+    "api": "node server/main.mjs",
+    "dev": "node scripts/dev.mjs",
     "test": "node --test \"test/*.test.js\"",
     "score": "node scripts/score.mjs"
   },

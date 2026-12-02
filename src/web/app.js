@@ -1,12 +1,13 @@
 /**
  * 帧序工坊 · 单页应用逻辑。
- * 所有数据只在本机 localStorage 与内存中流转；不发起网络请求。
+ * 项目正文只经由本地 API 读写；localStorage 仅保存最近项目 id 与旧版迁移读取。
  */
 import {
   FIELD_DEFS,
   FIELD_KEYS,
   ARM_LABELS,
   ProjectValidationError,
+  clone,
   createProject,
   getShot,
   getTargetShotIds,
@@ -15,17 +16,16 @@ import {
   SMALL_SAMPLE_NOTE
 } from '../lib/model.js';
 import { createId, nowIso } from '../lib/ids.js';
-import { splitScript } from '../lib/split.js';
 import {
   addAsset,
   applyResplit,
   previewResplit,
   removeAttempt,
-  rerollShot,
   setScriptText,
   setTargetShotIds,
   updateShot
 } from '../lib/editing.js';
+import * as api from './api.js';
 import {
   compilePacket,
   formatPacketParameters,
@@ -43,7 +43,8 @@ import {
   submitReview
 } from '../lib/review.js';
 
-const STORAGE_KEY = 'frameforge.project.v1';
+const OLD_STORAGE_KEY = 'frameforge.project.v1';
+const LAST_PROJECT_KEY = 'frameforge.lastProjectId';
 
 // 与 harness/sample-script.md 保持一致的内置样例；仅作为可编辑起点，不是演示假数据。
 const SAMPLE_SCRIPT = `第一场 清晨·旧公寓客厅
@@ -102,39 +103,27 @@ const dom = {
   textDialog: document.querySelector('#text-dialog'),
   textTitle: document.querySelector('#text-title'),
   textBody: document.querySelector('#text-body'),
-  importFile: document.querySelector('#import-file')
+  importFile: document.querySelector('#import-file'),
+  apiChip: document.querySelector('#api-chip'),
+  saveRetry: document.querySelector('#save-retry'),
+  migrateButton: document.querySelector('#migrate-local')
 };
 
-function loadInitialProject() {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) {
-      return { project: createProject({ name: '未命名项目' }), fromStorage: false, notice: null };
-    }
-    return {
-      project: parseProjectJson(stored),
-      fromStorage: true,
-      notice: null
-    };
-  } catch (error) {
-    return {
-      project: createProject({ name: '未命名项目' }),
-      fromStorage: false,
-      notice: `读取本机项目失败：${formatError(error)}。已打开空白项目，未覆盖原有存储。`
-    };
-  }
-}
-
-const boot = loadInitialProject();
-const initialShot = boot.project.shots[0] || null;
+const placeholderProject = createProject({ name: '正在连接本地 API…' });
 
 const state = {
-  project: boot.project,
+  project: placeholderProject,
+  serverProject: placeholderProject,
+  ready: false,
+  apiOnline: false,
+  apiError: null,
+  serverRevision: null,
   activeView: 'script',
-  selectedShotId: initialShot?.id || null,
-  editorBaseRevision: initialShot?.revision || null,
+  selectedShotId: null,
+  editorBaseRevision: null,
   editorDirty: false,
   scriptDirty: false,
+  scriptDraftOnly: false,
   splitWarnings: [],
   pendingResplit: null,
   resplitBusy: false,
@@ -144,14 +133,20 @@ const state = {
   blindQueue: [],
   blindIndex: 0,
   reveal: false,
-  attemptShotId: initialShot?.id || null,
+  attemptShotId: null,
   attemptArm: 'B',
   lastSavedAt: null,
-  fromStorage: boot.fromStorage
+  saveState: 'connecting',
+  saveError: null,
+  saveBlocked: false,
+  localSeq: 0,
+  migrationAvailable: false
 };
 
 let scriptSaveTimer = null;
 let toastTimer = null;
+let writeChain = Promise.resolve();
+let savePromptOpen = false;
 
 /* ---------------- 基础工具 ---------------- */
 
@@ -317,24 +312,327 @@ function ensureSelection() {
   }
 }
 
-function persist() {
+function readLastProjectId() {
   try {
-    localStorage.setItem(STORAGE_KEY, serializeProject(state.project));
-    state.lastSavedAt = new Date();
-    state.fromStorage = true;
-    renderSaveStatus();
-  } catch (error) {
-    toast(`写入本机存储失败：${error.message}`, 'error', 6000);
+    return localStorage.getItem(LAST_PROJECT_KEY);
+  } catch {
+    return null;
   }
 }
 
-function renderSaveStatus() {
-  if (state.lastSavedAt) {
-    dom.saveStatus.textContent = `已保存到本机 · ${formatTime(state.lastSavedAt)}`;
-  } else if (state.fromStorage) {
-    dom.saveStatus.textContent = '已载入本机项目';
+function rememberLastProjectId(id) {
+  try {
+    localStorage.setItem(LAST_PROJECT_KEY, id);
+  } catch {
+    // localStorage 不可用时只影响“最近项目”偏好，不影响服务端持久化。
+  }
+}
+
+function hasOldLocalProject() {
+  try {
+    return Boolean(localStorage.getItem(OLD_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+function formatApiError(error) {
+  const lines = [error?.message || String(error)];
+  if (error?.details?.errors) {
+    for (const item of error.details.errors) {
+      lines.push(`${item.path}: ${item.message}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function setServerSnapshot(project, revision, { preserveDraft = false } = {}) {
+  const draft = preserveDraft && state.scriptDraftOnly ? state.project.scriptText : null;
+  state.serverProject = clone(project);
+  state.serverRevision = revision;
+  if (draft != null) {
+    state.project = { ...clone(project), scriptText: draft };
   } else {
-    dom.saveStatus.textContent = '尚未写入本机存储';
+    state.project = clone(project);
+    state.scriptDraftOnly = false;
+  }
+}
+
+function applyLoadedProject(payload) {
+  state.apiOnline = true;
+  state.apiError = null;
+  state.ready = true;
+  state.serverRevision = payload.revision;
+  state.serverProject = clone(payload.project);
+  state.project = clone(payload.project);
+  state.scriptDraftOnly = false;
+  state.scriptDirty = false;
+  state.saveBlocked = false;
+  state.saveError = null;
+  state.saveState = 'saved';
+  state.lastSavedAt = new Date();
+  state.conflict = null;
+  state.editorDirty = false;
+  state.pendingResplit = null;
+  state.resplitStale = false;
+  state.blindSession = false;
+  state.blindQueue = [];
+  state.blindIndex = 0;
+  state.attemptArm = 'B';
+  ensureSelection();
+  state.attemptShotId = state.selectedShotId;
+  rememberLastProjectId(state.project.id);
+}
+
+function renderMigrationButton() {
+  if (!dom.migrateButton) {
+    return;
+  }
+  dom.migrateButton.hidden = !(state.ready && state.apiOnline && state.migrationAvailable);
+}
+
+function renderSaveStatus() {
+  if (dom.apiChip) {
+    dom.apiChip.textContent = state.apiOnline
+      ? `本地 API · ${api.API_BASE}`
+      : 'API 未连接';
+    dom.apiChip.classList.toggle('is-offline', !state.apiOnline);
+  }
+  if (!dom.saveStatus) {
+    return;
+  }
+  if (!state.apiOnline) {
+    dom.saveStatus.textContent = state.apiError
+      ? `API 未连接：${state.apiError}`
+      : '正在连接本地 API…';
+  } else if (!state.ready) {
+    dom.saveStatus.textContent = '正在从本地 API 载入项目…';
+  } else if (state.saveBlocked) {
+    dom.saveStatus.textContent = `保存冲突：本地修改未写入 · 服务端 r${state.serverRevision}`;
+  } else if (state.saveState === 'saving') {
+    dom.saveStatus.textContent = `保存中… · 服务端 r${state.serverRevision}`;
+  } else if (state.saveState === 'error') {
+    dom.saveStatus.textContent = `保存失败：${state.saveError || '未知错误'} · 服务端 r${state.serverRevision}`;
+  } else if (state.scriptDraftOnly) {
+    dom.saveStatus.textContent = `其他修改已保存；剧本草稿待重拆写入 · 服务端 r${state.serverRevision}`;
+  } else if (state.lastSavedAt) {
+    dom.saveStatus.textContent = `已保存到本地 API · r${state.serverRevision} · ${formatTime(
+      state.lastSavedAt
+    )}`;
+  } else {
+    dom.saveStatus.textContent = state.ready
+      ? `已从本地 API 载入 · 服务端 r${state.serverRevision}`
+      : '等待 API';
+  }
+  if (dom.saveRetry) {
+    const visible = !state.apiOnline || state.saveBlocked || state.saveState === 'error';
+    dom.saveRetry.hidden = !visible;
+    dom.saveRetry.textContent = state.saveBlocked ? '重新加载' : apiOrRetryLabel();
+  }
+  renderMigrationButton();
+}
+
+function apiOrRetryLabel() {
+  return state.apiOnline ? '重试保存' : '重试连接';
+}
+
+function markSaveFailure(error) {
+  state.saveError = error?.message || String(error);
+  state.saveState = error?.code === 'revision_conflict' ? 'conflict' : 'error';
+  renderSaveStatus();
+}
+
+function enqueueWrite(task) {
+  const run = writeChain
+    .catch(() => {})
+    .then(async () => {
+      if (!state.ready) {
+        throw new api.ApiError({
+          code: 'not_ready',
+          message: '本地 API 尚未就绪，写操作未执行。'
+        });
+      }
+      if (state.saveBlocked) {
+        throw new api.ApiError({
+          code: 'save_blocked',
+          message: '存在未解决的保存冲突；请先重新加载服务端版本。'
+        });
+      }
+      state.saveState = 'saving';
+      state.saveError = null;
+      renderSaveStatus();
+      try {
+        const result = await task();
+        state.lastSavedAt = new Date();
+        if (!state.saveBlocked) {
+          state.saveState = 'saved';
+        }
+        state.saveError = null;
+        renderSaveStatus();
+        return result;
+      } catch (error) {
+        markSaveFailure(error);
+        throw error;
+      }
+    });
+  writeChain = run.catch(() => {});
+  return run;
+}
+
+function persist() {
+  if (!state.ready || !state.project.id) {
+    return Promise.resolve(null);
+  }
+  const seq = ++state.localSeq;
+  const run = enqueueWrite(async () => {
+    const snapshot = clone(state.project);
+    if (state.scriptDraftOnly && state.serverProject) {
+      snapshot.scriptText = state.serverProject.scriptText;
+    }
+    const result = await api.putProject(snapshot.id, {
+      expectedRevision: state.serverRevision,
+      project: snapshot
+    });
+    state.serverProject = clone(result.project);
+    state.serverRevision = result.revision;
+    if (state.localSeq === seq && !state.scriptDraftOnly) {
+      state.project = clone(result.project);
+    }
+    return result;
+  });
+  run.catch((error) => {
+    if (error?.code === 'save_blocked') {
+      return;
+    }
+    if (error?.code === 'network_error' || error?.code === 'timeout') {
+      state.apiOnline = false;
+      state.apiError = error.message;
+      state.ready = false;
+      renderSaveStatus();
+    }
+    if (error?.code === 'revision_conflict') {
+      state.saveBlocked = true;
+      state.saveState = 'conflict';
+      state.saveError = error.message;
+      renderSaveStatus();
+      promptReloadAfterConflict(error);
+      return;
+    }
+    toast(`保存失败：${formatApiError(error)}`, 'error', 7000);
+  });
+  return run;
+}
+
+async function reloadFromServer(message = '已重新加载服务端最新项目。') {
+  if (!state.project.id) {
+    return;
+  }
+  const payload = await api.getProject(state.project.id);
+  setServerSnapshot(payload.project, payload.revision);
+  state.saveBlocked = false;
+  state.saveState = 'saved';
+  state.saveError = null;
+  state.lastSavedAt = new Date();
+  state.scriptDirty = false;
+  state.pendingResplit = null;
+  state.resplitStale = false;
+  state.conflict = null;
+  state.editorDirty = false;
+  state.blindSession = false;
+  state.blindQueue = [];
+  state.blindIndex = 0;
+  ensureSelection();
+  renderAll();
+  toast(message, 'info', 4600);
+}
+
+function promptReloadAfterConflict(error) {
+  if (savePromptOpen) {
+    return;
+  }
+  savePromptOpen = true;
+  askConfirm({
+    title: '保存被服务端拒绝',
+    message:
+      '服务端项目已有更新，你的最近一次修改未写入。为避免覆盖，请重新加载服务端最新版本；本页未保存的修改会丢失。',
+    confirmLabel: '重新加载',
+    danger: true
+  })
+    .then((confirmed) => {
+      savePromptOpen = false;
+      if (!confirmed) {
+        toast('仍处于保存冲突状态；可点击顶部「重新加载」放弃本地修改。', 'error', 6000);
+        renderSaveStatus();
+        return;
+      }
+      reloadFromServer('已重新加载服务端最新版本，本地未保存修改已丢弃。').catch((reloadError) => {
+        toast(`重新加载失败：${formatApiError(reloadError)}`, 'error', 6000);
+      });
+    })
+    .catch(() => {
+      savePromptOpen = false;
+    });
+}
+
+async function handleSaveRetry() {
+  if (!state.apiOnline) {
+    await bootstrap();
+    return;
+  }
+  if (state.saveBlocked) {
+    try {
+      await reloadFromServer('已重新加载服务端最新版本。');
+    } catch (error) {
+      toast(`重新加载失败：${formatApiError(error)}`, 'error', 6000);
+    }
+    return;
+  }
+  persist();
+}
+
+async function bootstrap() {
+  state.ready = false;
+  state.apiOnline = false;
+  state.apiError = null;
+  state.saveState = 'connecting';
+  state.saveError = null;
+  renderSaveStatus();
+  try {
+    await api.health();
+    state.apiOnline = true;
+    state.saveState = 'loading';
+    renderSaveStatus();
+    const list = await api.listProjects();
+    const lastId = readLastProjectId();
+    let selected =
+      list.projects.find((item) => item.id === lastId) || list.projects[0] || null;
+    let payload;
+    if (selected) {
+      payload = await api.getProject(selected.id);
+    } else {
+      payload = await api.createProject({ name: '未命名项目' });
+      selected = { id: payload.project.id };
+    }
+    applyLoadedProject(payload);
+    state.migrationAvailable = hasOldLocalProject();
+    renderAll();
+    renderSaveStatus();
+    toast(
+      selected && list.projects.length > 0
+        ? `已从本地 API 载入「${state.project.name}」。`
+        : '已在本地 API 创建空白项目。',
+      'success',
+      4200
+    );
+  } catch (error) {
+    state.ready = false;
+    state.apiOnline = false;
+    state.apiError = error?.message || String(error);
+    state.saveState = 'error';
+    state.saveError = state.apiError;
+    renderAll();
+    renderSaveStatus();
+    toast(`API 未连接：${state.apiError}`, 'error', 8000);
   }
 }
 
@@ -361,6 +659,10 @@ function flushScript({ silentResplitInvalidation = false } = {}) {
   }
   const value = dom.scriptInput.value;
   if (value === state.project.scriptText) {
+    state.scriptDraftOnly =
+      state.project.shots.length > 0 &&
+      Boolean(state.serverProject) &&
+      state.project.scriptText !== state.serverProject.scriptText;
     return false;
   }
   const result = setScriptText(state.project, value, { now: nowIso() });
@@ -368,8 +670,16 @@ function flushScript({ silentResplitInvalidation = false } = {}) {
     return false;
   }
   state.project = result.project;
+  state.scriptDraftOnly =
+    state.project.shots.length > 0 &&
+    Boolean(state.serverProject) &&
+    state.project.scriptText !== state.serverProject.scriptText;
   invalidateResplitPreview({ notify: !silentResplitInvalidation });
-  persist();
+  if (state.scriptDraftOnly) {
+    renderSaveStatus();
+  } else {
+    persist();
+  }
   return true;
 }
 
@@ -382,6 +692,7 @@ function renderHeader() {
   const targets = getTargetShotIds(state.project);
   dom.projectMeta.innerHTML = [
     `<span class="meta-chip">${state.project.shots.length} 镜</span>`,
+    `<span class="meta-chip">服务端 r${state.serverRevision ?? '—'}</span>`,
     `<span class="meta-chip">rules r${state.project.rules.revision}</span>`,
     `<span class="meta-chip">已评 ${state.project.reviews.length} / ${state.project.attempts.length} 条</span>`,
     `<span class="meta-chip">目标 ${targets.length} 镜</span>`
@@ -428,15 +739,17 @@ function renderScriptView() {
     dom.scriptInput.value = state.project.scriptText;
   }
   dom.scriptCount.textContent = `${dom.scriptInput.value.length} 字`;
-  dom.scriptHint.textContent = state.resplitStale
-    ? state.scriptDirty
-      ? '剧本有未拆镜修改，且原重拆预览已失效；请重新预览拆镜。'
-      : '项目已变化，原重拆预览已失效；请点击「重新拆镜（先预览）」重新预览。'
-    : state.scriptDirty
-      ? '剧本有未拆镜修改，建议重新预览拆镜。'
-      : state.project.shots.length > 0
-        ? '可随时整本重拆；重拆会先给出预览，不会静默丢弃编辑。'
-        : '支持场标题、空行段落与句末标点；复制粘贴即可开始。';
+  dom.scriptHint.textContent = state.scriptDraftOnly
+    ? '已有镜头时，剧本草稿只保留在本页；请先预览并应用重拆，才会写入本地 API。'
+    : state.resplitStale
+      ? state.scriptDirty
+        ? '剧本有未拆镜修改，且原重拆预览已失效；请重新预览拆镜。'
+        : '项目已变化，原重拆预览已失效；请点击「重新拆镜（先预览）」重新预览。'
+      : state.scriptDirty
+        ? '剧本有未拆镜修改，建议重新预览拆镜。'
+        : state.project.shots.length > 0
+          ? '可随时整本重拆；重拆会先给出预览，不会静默丢弃编辑。'
+          : '支持场标题、空行段落与句末标点；复制粘贴即可开始。';
 
   const splitButton = document.querySelector('#btn-split');
   if (splitButton) {
@@ -610,31 +923,34 @@ async function doSplit() {
       return;
     }
     if (state.project.shots.length === 0) {
-      const { shots, warnings } = splitScript(script, { now: nowIso() });
-      state.splitWarnings = warnings;
-      if (shots.length === 0) {
+      const response = await enqueueWrite(() =>
+        api.splitProject(state.project.id, {
+          expectedRevision: state.serverRevision,
+          scriptText: script
+        })
+      );
+      setServerSnapshot(response.project, response.revision);
+      state.splitWarnings = response.warnings || [];
+      if (state.project.shots.length === 0) {
         state.scriptDirty = false;
         state.resplitStale = false;
-        persist();
+        renderAll();
         toast('没有拆出镜头，请检查剧本是否包含正文。', 'error');
         return;
       }
-      state.project = {
-        ...state.project,
-        shots,
-        rules: { ...state.project.rules, targetShotIds: [] },
-        updatedAt: nowIso()
-      };
-      state.selectedShotId = shots[0].id;
-      state.attemptShotId = shots[0].id;
-      state.editorBaseRevision = shots[0].revision;
+      const firstShot = state.project.shots[0];
+      state.selectedShotId = firstShot.id;
+      state.attemptShotId = firstShot.id;
+      state.editorBaseRevision = firstShot.revision;
       state.editorDirty = false;
       state.scriptDirty = false;
       state.pendingResplit = null;
       state.resplitStale = false;
-      persist();
       renderAll();
-      toast(`已拆出 ${shots.length} 个镜头，可进入镜头工作台检查。`, 'success');
+      toast(
+        `已拆出 ${state.project.shots.length} 个镜头并写入本地 API，可进入镜头工作台检查。`,
+        'success'
+      );
       return;
     }
 
@@ -647,8 +963,16 @@ async function doSplit() {
     state.splitWarnings = result.preview.warnings || [];
     state.scriptDirty = false;
     state.resplitStale = false;
-    persist();
+    renderSaveStatus();
     toast('已生成重拆预览，请确认保留 / 新增 / 移除项。', 'info', 4200);
+  } catch (error) {
+    if (error?.code === 'network_error' || error?.code === 'timeout') {
+      state.apiOnline = false;
+      state.apiError = error.message;
+      state.ready = false;
+      renderSaveStatus();
+    }
+    toast(`拆镜失败：${formatApiError(error)}`, 'error', 6500);
   } finally {
     state.resplitBusy = false;
     renderScriptView();
@@ -711,11 +1035,17 @@ async function doApplyResplit() {
     state.splitWarnings = result.report.warnings || [];
     state.scriptDirty = false;
     state.resplitStale = false;
+    state.scriptDraftOnly = false;
     ensureSelection();
-    persist();
     renderAll();
+    try {
+      await persist();
+    } catch {
+      toast('重拆已应用到本页，但写入本地 API 失败；请按顶部提示重试或重新加载。', 'error', 6500);
+      return;
+    }
     toast(
-      `重拆完成：保留 ${result.report.kept}，新增 ${result.report.added}，移除 ${result.report.removed}；同时清理 ${result.report.removedAttempts} 条样例、${result.report.removedReviews} 条盲评。`,
+      `重拆完成并已写入本地 API：保留 ${result.report.kept}，新增 ${result.report.added}，移除 ${result.report.removed}；同时清理 ${result.report.removedAttempts} 条样例、${result.report.removedReviews} 条盲评。`,
       'success',
       5600
     );
@@ -744,9 +1074,17 @@ async function doLoadSample() {
     return;
   }
   state.project = result.project;
+  state.scriptDraftOnly =
+    state.project.shots.length > 0 &&
+    Boolean(state.serverProject) &&
+    state.project.scriptText !== state.serverProject.scriptText;
   invalidateResplitPreview();
   state.scriptDirty = true;
-  persist();
+  if (state.scriptDraftOnly) {
+    renderSaveStatus();
+  } else {
+    persist();
+  }
   renderScriptView();
   toast('样例剧本已载入，点击「重新拆镜（先预览）」生成镜头。', 'success');
 }
@@ -1056,32 +1394,108 @@ function showConflict(conflict) {
   toast('检测到 revision 冲突，已阻止覆盖。', 'error', 5200);
 }
 
-function handleSaveShot() {
+function reportApiOffline(error) {
+  if (error?.code !== 'network_error' && error?.code !== 'timeout') {
+    return false;
+  }
+  state.apiOnline = false;
+  state.apiError = error.message;
+  state.ready = false;
+  renderSaveStatus();
+  return true;
+}
+
+function showApiShotConflict(error, shotId) {
+  const details = error.details || {};
+  state.saveState = 'saved';
+  state.saveError = null;
+  showConflict({
+    shotId,
+    expectedRevision: details.expectedShotRevision ?? details.expectedRevision,
+    actualRevision: details.actualShotRevision ?? details.actualRevision,
+    differences: [],
+    message: error.message
+  });
+  renderSaveStatus();
+}
+
+function handleShotWriteFailure(error, shotId) {
+  if (reportApiOffline(error)) {
+    toast(`API 未连接：${error.message}`, 'error', 6500);
+    return;
+  }
+  if (error?.code === 'revision_conflict') {
+    const details = error.details || {};
+    if (Number.isInteger(details.actualShotRevision)) {
+      showApiShotConflict(error, shotId);
+      return;
+    }
+    state.saveBlocked = true;
+    state.saveState = 'conflict';
+    state.saveError = error.message;
+    renderSaveStatus();
+    promptReloadAfterConflict(error);
+    return;
+  }
+  if (error?.code === 'save_blocked') {
+    toast('存在未解决的保存冲突，请先重新加载服务端版本。', 'error', 5200);
+    return;
+  }
+  renderSaveStatus();
+  toast(`镜头写入失败：${formatApiError(error)}`, 'error', 6500);
+}
+
+function applyShotResponse(payload) {
+  setServerSnapshot(payload.project, payload.revision, { preserveDraft: true });
+  state.editorBaseRevision = payload.shot.revision;
+  state.editorDirty = false;
+  state.conflict = null;
+  state.saveBlocked = false;
+  state.saveState = 'saved';
+  state.saveError = null;
+  state.lastSavedAt = new Date();
+  invalidateResplitPreview({ notify: false });
+}
+
+function validateShotPatch(shot, patch) {
+  const result = updateShot(clone(state.project), shot.id, patch, {
+    expectedRevision: state.editorBaseRevision ?? shot.revision,
+    now: nowIso()
+  });
+  if (result.ok) {
+    return true;
+  }
+  if (result.code === 'revision-conflict') {
+    showConflict(result.conflict);
+  } else {
+    toast(result.message, 'error', 5200);
+  }
+  return false;
+}
+
+async function handleSaveShot() {
   const shot = currentShot();
   const patch = collectShotForm();
   if (!shot || !patch) {
     return;
   }
-  const result = updateShot(state.project, shot.id, patch, {
-    expectedRevision: state.editorBaseRevision ?? shot.revision,
-    now: nowIso()
-  });
-  if (!result.ok) {
-    if (result.code === 'revision-conflict') {
-      showConflict(result.conflict);
-    } else {
-      toast(result.message, 'error', 5200);
-    }
+  if (!validateShotPatch(shot, patch)) {
     return;
   }
-  state.project = result.project;
-  state.editorBaseRevision = result.shot.revision;
-  state.editorDirty = false;
-  state.conflict = null;
-  invalidateResplitPreview();
-  persist();
-  renderAll();
-  toast(`镜头已保存为 revision r${result.shot.revision}。`, 'success');
+  try {
+    const response = await enqueueWrite(() =>
+      api.updateShot(state.project.id, shot.id, {
+        expectedRevision: state.serverRevision,
+        expectedShotRevision: state.editorBaseRevision ?? shot.revision,
+        patch
+      })
+    );
+    applyShotResponse(response);
+    renderAll();
+    toast(`镜头已保存到本地 API，revision r${response.shot.revision}。`, 'success');
+  } catch (error) {
+    handleShotWriteFailure(error, shot.id);
+  }
 }
 
 async function doForceSave() {
@@ -1090,34 +1504,45 @@ async function doForceSave() {
   if (!shot || !patch || !state.conflict) {
     return;
   }
-  const result = updateShot(state.project, shot.id, patch, {
-    expectedRevision: state.conflict.actualRevision,
-    now: nowIso()
-  });
-  if (!result.ok) {
-    if (result.code === 'revision-conflict') {
-      showConflict(result.conflict);
-    } else {
-      toast(result.message, 'error');
-    }
-    return;
+  try {
+    const response = await enqueueWrite(() =>
+      api.updateShot(state.project.id, shot.id, {
+        expectedRevision: state.serverRevision,
+        expectedShotRevision: state.conflict.actualRevision,
+        patch
+      })
+    );
+    applyShotResponse(response);
+    renderAll();
+    toast(`已按最新 revision 覆盖保存为 r${response.shot.revision}。`, 'success');
+  } catch (error) {
+    handleShotWriteFailure(error, shot.id);
   }
-  state.project = result.project;
-  state.editorBaseRevision = result.shot.revision;
-  state.editorDirty = false;
-  state.conflict = null;
-  invalidateResplitPreview();
-  persist();
-  renderAll();
-  toast(`已按最新 revision 覆盖保存为 r${result.shot.revision}。`, 'success');
 }
 
-function doReloadShot() {
-  state.conflict = null;
-  state.editorDirty = false;
-  renderShotEditor();
-  renderPacket();
-  toast('已重新加载镜头最新版本。', 'info');
+async function doReloadShot() {
+  const shotId = state.selectedShotId;
+  if (!shotId) {
+    return;
+  }
+  await writeChain.catch(() => {});
+  try {
+    const payload = await api.getProject(state.project.id);
+    setServerSnapshot(payload.project, payload.revision, { preserveDraft: true });
+    const shot = getShot(state.project, shotId);
+    state.editorBaseRevision = shot?.revision ?? null;
+    state.conflict = null;
+    state.editorDirty = false;
+    state.saveBlocked = false;
+    state.saveState = 'saved';
+    state.saveError = null;
+    renderAll();
+    toast('已从本地 API 重新加载镜头最新版本。', 'info');
+  } catch (error) {
+    if (!reportApiOffline(error)) {
+      toast(`重新加载镜头失败：${formatApiError(error)}`, 'error', 6000);
+    }
+  }
 }
 
 async function doReroll() {
@@ -1131,58 +1556,42 @@ async function doReroll() {
     toast('所有字段都已锁定，无法重抽。请先解锁至少一个字段。', 'error');
     return;
   }
+  if (!validateShotPatch(shot, patch)) {
+    return;
+  }
   const confirmed = await askConfirm({
     title: '重抽未锁定字段',
-    message: `当前表单会先保存，然后基于原文重抽 ${unlocked} 个未锁定字段；已锁定的 ${patch.lockedFields.length} 个字段保持原值。其他镜头不受影响。`,
+    message: `当前表单会由本地 API 原子保存，然后基于原文重抽 ${unlocked} 个未锁定字段；已锁定的 ${patch.lockedFields.length} 个字段保持原值。其他镜头不受影响。`,
     confirmLabel: '保存并重抽'
   });
   if (!confirmed) {
     return;
   }
 
-  const saved = updateShot(state.project, shot.id, patch, {
-    expectedRevision: state.editorBaseRevision ?? shot.revision,
-    now: nowIso()
-  });
-  if (!saved.ok) {
-    if (saved.code === 'revision-conflict') {
-      showConflict(saved.conflict);
-    } else {
-      toast(saved.message, 'error');
-    }
-    return;
-  }
-  state.project = saved.project;
-  state.editorBaseRevision = saved.shot.revision;
-  state.editorDirty = false;
-  invalidateResplitPreview();
-  persist();
-
-  const result = rerollShot(state.project, shot.id, {
-    expectedRevision: saved.shot.revision,
-    now: nowIso()
-  });
-  if (!result.ok) {
+  try {
+    const response = await enqueueWrite(() =>
+      api.rerollShot(state.project.id, shot.id, {
+        expectedRevision: state.serverRevision,
+        expectedShotRevision: state.editorBaseRevision ?? shot.revision,
+        patch
+      })
+    );
+    applyShotResponse(response);
     renderAll();
-    toast(result.message, 'error', 5200);
-    return;
+    const changedLabels = response.changedFields
+      .slice(0, 4)
+      .map((item) => fieldLabel(item.key))
+      .join('、');
+    toast(
+      `已重抽并写入本地 API：r${response.shot.revision}，变化字段：${changedLabels}${
+        response.changedFields.length > 4 ? ' 等' : ''
+      }。`,
+      'success',
+      5200
+    );
+  } catch (error) {
+    handleShotWriteFailure(error, shot.id);
   }
-  state.project = result.project;
-  state.editorBaseRevision = result.shot.revision;
-  invalidateResplitPreview();
-  persist();
-  renderAll();
-  const changedLabels = result.changedFields
-    .slice(0, 4)
-    .map((item) => fieldLabel(item.key))
-    .join('、');
-  toast(
-    `已重抽为 r${result.shot.revision}，变化字段：${changedLabels}${
-      result.changedFields.length > 4 ? ' 等' : ''
-    }。`,
-    'success',
-    5200
-  );
 }
 
 function doAddCheck() {
@@ -2151,8 +2560,8 @@ async function handleImportFile(file) {
     return;
   }
   const confirmed = await askConfirm({
-    title: '导入项目',
-    message: `将用「${project.name}」（${project.shots.length} 镜，${project.attempts.length} 条样例）替换当前项目「${state.project.name}」。当前未导出的数据会丢失。`,
+    title: '导入项目到本地 API',
+    message: `将把「${project.name}」（${project.shots.length} 镜，${project.attempts.length} 条样例）导入本地 API，并切换到该副本。当前项目不会被删除；若 id 冲突，服务端会自动分配新 id。`,
     confirmLabel: '确认导入'
   });
   if (!confirmed) {
@@ -2162,54 +2571,107 @@ async function handleImportFile(file) {
     clearTimeout(scriptSaveTimer);
     scriptSaveTimer = null;
   }
-  state.project = project;
-  state.scriptDirty = false;
-  state.splitWarnings = [];
-  state.pendingResplit = null;
-  state.resplitStale = false;
-  state.blindSession = false;
-  state.blindQueue = [];
-  state.blindIndex = 0;
-  state.reveal = false;
-  state.attemptArm = 'B';
-  ensureSelection();
-  state.attemptShotId = state.selectedShotId;
-  persist();
-  renderAll();
-  toast(`已导入「${project.name}」。`, 'success');
+  try {
+    const payload = await enqueueWrite(() => api.importProject({ project }));
+    applyLoadedProject(payload);
+    state.splitWarnings = [];
+    state.reveal = false;
+    state.attemptArm = 'B';
+    state.lastSavedAt = new Date();
+    renderAll();
+    switchView('script');
+    toast(
+      payload.project.id === project.id
+        ? `已导入「${payload.project.name}」并写入本地 API。`
+        : `检测到项目 id 冲突，已作为新项目「${payload.project.name}」（${payload.project.id}）导入。`,
+      'success',
+      6200
+    );
+  } catch (error) {
+    if (!reportApiOffline(error)) {
+      showTextDialog('导入失败', `${formatApiError(error)}\n\n当前项目与本地 API 数据保持不变。`);
+    }
+  }
 }
 
 async function doResetProject() {
   const confirmed = await askConfirm({
     title: '新建项目',
-    message: '将清空当前项目并在本机新建空白项目。请先导出需要保留的数据；此操作不可撤销。',
-    confirmLabel: '清空并新建',
+    message: '将在本地 API 新建空白项目并切换到它。当前项目不会被删除；请先导出需要保留的数据。',
+    confirmLabel: '新建并切换',
     danger: true
   });
   if (!confirmed) {
     return;
   }
-  state.project = createProject({ name: '未命名项目' });
-  state.selectedShotId = null;
-  state.editorBaseRevision = null;
-  state.editorDirty = false;
-  state.scriptDirty = false;
-  state.splitWarnings = [];
-  state.pendingResplit = null;
-  state.resplitStale = false;
-  state.conflict = null;
-  state.blindSession = false;
-  state.blindQueue = [];
-  state.blindIndex = 0;
-  state.reveal = false;
-  state.attemptShotId = null;
-  state.attemptArm = 'B';
-  state.lastSavedAt = null;
-  state.fromStorage = false;
-  persist();
-  renderAll();
-  switchView('script');
-  toast('已新建空白项目。', 'success');
+  try {
+    const payload = await enqueueWrite(() => api.createProject({ name: '未命名项目' }));
+    applyLoadedProject(payload);
+    state.splitWarnings = [];
+    state.reveal = false;
+    state.attemptArm = 'B';
+    renderAll();
+    switchView('script');
+    toast(`已通过本地 API 新建空白项目（${payload.project.id}）。`, 'success');
+  } catch (error) {
+    if (!reportApiOffline(error)) {
+      toast(`新建项目失败：${formatApiError(error)}`, 'error', 6000);
+    }
+  }
+}
+
+async function doMigrateLocalProject() {
+  let raw;
+  try {
+    raw = localStorage.getItem(OLD_STORAGE_KEY);
+  } catch (error) {
+    toast(`读取本机旧项目失败：${error.message}`, 'error', 6000);
+    return;
+  }
+  if (!raw) {
+    state.migrationAvailable = false;
+    renderMigrationButton();
+    toast('没有检测到本机旧项目。', 'info');
+    return;
+  }
+  let project;
+  try {
+    project = parseProjectJson(raw);
+  } catch (error) {
+    showTextDialog(
+      '旧项目无法迁移',
+      `${formatError(error)}\n\n旧数据仍保留在 localStorage（frameforge.project.v1）。`
+    );
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: '迁移本机旧项目',
+    message: `将把本机旧项目「${project.name}」（${project.shots.length} 镜）导入本地 API 并切换过去。只有导入成功后才会删除旧 key；若 id 冲突，服务端会分配新 id。`,
+    confirmLabel: '迁移到本地 API'
+  });
+  if (!confirmed) {
+    return;
+  }
+  try {
+    const payload = await enqueueWrite(() => api.importProject({ project }));
+    applyLoadedProject(payload);
+    localStorage.removeItem(OLD_STORAGE_KEY);
+    state.migrationAvailable = false;
+    state.splitWarnings = [];
+    state.reveal = false;
+    state.attemptArm = 'B';
+    renderAll();
+    switchView('script');
+    toast(`旧项目已迁移到本地 API（${payload.project.id}），旧 localStorage 副本已删除。`, 'success', 6500);
+  } catch (error) {
+    renderMigrationButton();
+    if (!reportApiOffline(error)) {
+      showTextDialog(
+        '迁移失败',
+        `${formatApiError(error)}\n\n旧项目仍保留在 localStorage（frameforge.project.v1），不会删除。`
+      );
+    }
+  }
 }
 
 /* ---------------- 渲染入口 ---------------- */
@@ -2253,6 +2715,11 @@ function bindEvents() {
   document.addEventListener('change', (event) => {
     const target = event.target;
     if (target.id === 'project-name') {
+      if (!state.ready) {
+        target.value = state.project.name;
+        toast('本地 API 尚未连接，项目名未保存。', 'error');
+        return;
+      }
       const name = target.value.trim() || '未命名项目';
       state.project = { ...state.project, name, updatedAt: nowIso() };
       invalidateResplitPreview();
@@ -2293,8 +2760,17 @@ function bindEvents() {
         const result = setScriptText(state.project, target.value, { now: nowIso() });
         if (result.ok) {
           state.project = result.project;
+          state.scriptDraftOnly =
+            state.project.shots.length > 0 &&
+            Boolean(state.serverProject) &&
+            state.project.scriptText !== state.serverProject.scriptText;
           invalidateResplitPreview({ notify: false });
-          persist();
+          if (state.scriptDraftOnly) {
+            renderSaveStatus();
+            renderScriptView();
+          } else {
+            persist();
+          }
         }
       }, 350);
       return;
@@ -2318,32 +2794,8 @@ function bindEvents() {
     handleImportFile(file);
   });
 
-  window.addEventListener('storage', (event) => {
-    if (event.key !== STORAGE_KEY || !event.newValue) {
-      return;
-    }
-    try {
-      const project = parseProjectJson(event.newValue);
-      state.project = project;
-      state.pendingResplit = null;
-      state.resplitStale = false;
-      state.conflict = null;
-      state.editorDirty = false;
-      state.scriptDirty = false;
-      state.blindSession = false;
-      state.blindQueue = [];
-      state.blindIndex = 0;
-      ensureSelection();
-      renderAll();
-      toast('检测到其他标签页更新了项目，已载入最新数据。', 'info', 4600);
-    } catch (error) {
-      toast(`其他标签页的数据无法解析：${formatError(error)}`, 'error', 6000);
-    }
-  });
-
   window.addEventListener('beforeunload', (event) => {
-    flushScript({ silentResplitInvalidation: true });
-    if (state.editorDirty) {
+    if (state.editorDirty || state.scriptDirty) {
       event.preventDefault();
       event.returnValue = '';
     }
@@ -2363,6 +2815,12 @@ async function handleAction(action, element) {
       return;
     case 'import-project':
       dom.importFile.click();
+      return;
+    case 'save-retry':
+      await handleSaveRetry();
+      return;
+    case 'migrate-local':
+      await doMigrateLocalProject();
       return;
     case 'export-project':
       doExportProject();
@@ -2530,6 +2988,5 @@ async function handleAction(action, element) {
 
 bindEvents();
 renderAll();
-if (boot.notice) {
-  setTimeout(() => toast(boot.notice, 'error', 8000), 200);
-}
+renderSaveStatus();
+bootstrap();
