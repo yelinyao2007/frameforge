@@ -157,11 +157,11 @@ npm run web   # 终端 B
 | `npm run test:integration` | `test/integration/` | 否 | API 契约与持久化、静态白名单、`/src/web/`、`/shared/`、旧 `/src/lib/`、根路径 302、媒体 Range |
 | `npm run test:regression` | `test/regression/` | 否 | 项目 JSON 往返、重拆、盲评稳定保存、独立评分脚本 |
 | `npm test` | 上述三组 | 否 | unit + integration + regression |
-| `npm run test:e2e` | `test/e2e/` | 是 | 系统 Chrome/Chromium + CDP：持久化、双标签冲突、API 离线与重试、历史候选媒体播放 / 盲评揭晓 |
+| `npm run test:e2e` | `test/e2e/` | 是 | 系统 Chrome/Chromium + CDP：持久化、双标签冲突、API 离线与重试、简化历史候选项一键判定、无片 / 本地视频 / 失败重试、旧多 check 兼容 |
 
 - E2E 不依赖 Playwright/Puppeteer；用临时端口、临时数据目录启动 `backend/main.mjs` 与 `frontend/serve.mjs`，通过 `Page.addScriptToEvaluateOnNewDocument` 注入 `FRAMEFORGE_API_BASE`。
 - 无预装浏览器时用 `npm run test:e2e:prepare`：默认复用 `CHROME_PATH` / 系统 Chrome，否则用固定版本 `@puppeteer/browsers@3.3.0` 下载 Chrome for Testing 到 `.cache/chrome/`（已忽略，不提交），stdout 输出可直接导出的路径。
 - 失败时把截图、DOM 与页面日志写到 `test-results/`（已忽略，不提交）；CI 在失败时上传 `test-results/` 与服务日志。
-- `.github/workflows/ci.yml` 在 Ubuntu 上安装 Node 22 与 Chrome，先校验 `CHROME_PATH` 存在且可执行并打印版本；用 `RUNNER_TEMP` 数据目录启动 API/静态服务并轮询 `/api/health` 与 `/src/web/`，依次运行四组测试，保存 E2E 完整日志并断言 tests 4 / pass 4 / fail 0，`always()` 清理后台进程。
+- `.github/workflows/ci.yml` 在 Ubuntu 上安装 Node 22 与 Chrome，先校验 `CHROME_PATH` 存在且可执行并打印版本；用 `RUNNER_TEMP` 数据目录启动 API/静态服务并轮询 `/api/health` 与 `/src/web/`，依次运行四组测试，保存 E2E 完整日志并断言 tests 6 / pass 6 / fail 0，`always()` 清理后台进程。
 
 本轮实际验证命令与结果见 `docs/qoder-development-log.md`。

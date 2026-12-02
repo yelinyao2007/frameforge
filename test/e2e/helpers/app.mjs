@@ -23,10 +23,11 @@ function describeRemoteValue(arg) {
 }
 
 export class AppPage {
-  constructor({ chrome, client, label }) {
+  constructor({ chrome, client, label, origin = '' }) {
     this.chrome = chrome;
     this.client = client;
     this.label = label;
+    this.origin = origin;
     this.logs = [];
     this.closed = false;
     this.bindDiagnostics();
@@ -145,6 +146,88 @@ export class AppPage {
     })()`);
   }
 
+  async setFileInput(selector, filePath) {
+    const documentNode = await this.client.send('DOM.getDocument', { depth: -1 });
+    const node = await this.client.send('DOM.querySelector', {
+      nodeId: documentNode.root.nodeId,
+      selector
+    });
+    if (!node.nodeId) {
+      throw new Error(`找不到文件输入：${selector}`);
+    }
+    await this.client.send('DOM.setFileInputFiles', {
+      nodeId: node.nodeId,
+      files: [filePath]
+    });
+    return true;
+  }
+
+  async failNextProjectPut({ status = 500 } = {}) {
+    const payload = JSON.stringify({
+      error: {
+        code: 'e2e_injected_failure',
+        message: 'E2E 注入的一次性保存失败'
+      }
+    });
+    const origin = this.origin || '*';
+    let settle;
+    let reject;
+    const done = new Promise((resolvePromise, rejectPromise) => {
+      settle = resolvePromise;
+      reject = rejectPromise;
+    });
+    const timeout = setTimeout(() => reject(new Error('等待注入 PUT 失败超时')), 20000);
+    let fired = false;
+    let off = null;
+    const handler = (params) => {
+      const request = params.request || {};
+      if (request.method !== 'PUT' || !String(request.url || '').includes('/api/projects/')) {
+        this.client
+          .send('Fetch.continueRequest', { requestId: params.requestId })
+          .catch(() => {});
+        return;
+      }
+      if (fired) {
+        this.client
+          .send('Fetch.continueRequest', { requestId: params.requestId })
+          .catch(() => {});
+        return;
+      }
+      fired = true;
+      this.client
+        .send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: status,
+          responseHeaders: [
+            { name: 'content-type', value: 'application/json; charset=utf-8' },
+            { name: 'access-control-allow-origin', value: origin },
+            { name: 'content-length', value: String(Buffer.byteLength(payload)) }
+          ],
+          body: Buffer.from(payload, 'utf8').toString('base64')
+        })
+        .then(() => {
+          clearTimeout(timeout);
+          settle();
+        })
+        .catch((error) => {
+          clearTimeout(timeout);
+          reject(error);
+        });
+    };
+    await this.client.send('Fetch.enable', {
+      patterns: [{ urlPattern: '*', requestStage: 'Request' }]
+    });
+    off = this.client.on('Fetch.requestPaused', handler);
+    try {
+      await done;
+    } finally {
+      clearTimeout(timeout);
+      off?.();
+      await this.client.send('Fetch.disable').catch(() => {});
+    }
+    return true;
+  }
+
   async text(selector) {
     return this.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent || ''`);
   }
@@ -237,10 +320,16 @@ export async function openApp({ chrome, frontendUrl, apiBase, label }) {
   }
   const client = await CdpClient.connect(target.webSocketDebuggerUrl);
   chrome.pageClients.add(client);
-  const page = new AppPage({ chrome, client, label });
+  const page = new AppPage({
+    chrome,
+    client,
+    label,
+    origin: new URL(frontendUrl).origin
+  });
   try {
     await client.send('Page.enable');
     await client.send('Runtime.enable');
+    await client.send('DOM.enable');
     await client.send('Log.enable');
     await client.send('Emulation.setDeviceMetricsOverride', {
       width: 1440,

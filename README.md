@@ -53,6 +53,8 @@ npm run web   # 终端 B：静态前端（npm start 等价）
 5. 到「样片与盲评」登记 A/B 样片，开始盲评；
 6. 在统计区导出评分数据，用独立脚本复算。
 
+历史候选项目默认使用简化视图：一次一条候选、一个问题、「符合 / 不符合」点击即保存；保存成功后才显示来源，旧 A/B 与多 check 项目仍保留完整评审界面。
+
 已有本机旧版 localStorage 项目时，页面顶部会显示「迁移本机旧项目」。迁移成功后才删除旧 key；失败时旧数据保留。
 
 ### 真实案例与无素材兜底
@@ -63,7 +65,7 @@ npm run seed:real       # 叶公好龙·段4：2 条历史候选，可播放 / �
 npm run seed:demo       # 公开合成夹具：无真实媒体，只验证流程与评分
 ```
 
-两个种子都通过共享规范化与 `ProjectStore` 写入本机 `.data/projects/`，默认不覆盖已有项目；重建时附加 `-- --replace`。真实路径的视频只在盲评时经不透明 `/api/media/:attemptId` 读取，页面不显示文件名、组别或 take。完整两分钟演示、预期画面与失败排查见 [`docs/demo.md`](docs/demo.md)。
+两个种子都通过共享规范化与 `ProjectStore` 写入本机 `.data/projects/`，默认不覆盖已有项目；重建时附加 `-- --replace`。真实路径的视频只在判定时经不透明 `/api/media/:attemptId` 读取，页面不显示文件名、组别或 take。真实种子固定一镜一题：「叶公抬头看雕龙，这一镜是近景吗？」，用「符合 / 不符合」一键记录，保存成功后才揭晓来源。完整两分钟演示、预期画面与失败排查见 [`docs/demo.md`](docs/demo.md)。
 
 ## 进程与边界
 
@@ -94,6 +96,7 @@ backend/main.mjs（API 127.0.0.1:8787）
 - **整本重拆**：先显示保留 / 新增 / 移除预览；移除需确认；匹配镜头保留编辑与锁定；应用后整项目 PUT 到 API。
 - **模型输入 packet**：`manual-text` profile 组装 prompt、负向提示、参数与 checks；可复制 / 下载；只纳入本镜勾选的参考资产。
 - **本地授权素材盲评**：A = 整本剧本，B = 镜头 packet；登记时冻结输入快照；盲评打乱顺序、隐藏组别，并临时隐藏可能泄露组别的区域。历史候选使用中性标签、无 `arm/take`，只记录盲评与揭晓，不进入首抽统计。
+- **一镜一题简化判定**：历史候选且镜头仅一个 check 时，默认一次只显示一条候选、一个问题与「符合 / 不符合」；点击即保存，服务端成功后才显示「已记录」与来源，失败回滚并保留视频与选择。无片或播放失败时按钮禁用，可选本地视频做临时预览（object URL，不上传、不写库）。
 - **本地媒体播放**：`sample.kind = file` 通过 `FRAMEFORGE_MEDIA_ROOT` 与本机不透明媒体路由播放；支持 `Range` / `206` / `HEAD`，只读素材根目录内已登记的媒体文件，不上传或复制素材。
 - **验收统计**：B / A 首抽命中率（原始 hits / 已登记首抽）、noAttempt / 未盲评、全部尝试命中、至少一次命中的镜头数；目标镜头可显式指定。
 - **本地 API + 文件持久化**：项目级串行写、临时文件 + rename、启动恢复；保存使用服务端项目 revision 与镜头 revision，冲突拒绝覆盖。
@@ -115,8 +118,8 @@ backend/main.mjs（API 127.0.0.1:8787）
 
 自动测试：
 
-1. `npm test`：`test/unit/`、`test/integration/`、`test/regression/` 共 64 项测试。
-2. `npm run test:e2e`：真实 Chrome 下 4 项端到端验收（保存后刷新持久化、双标签旧 revision 冲突、API 离线失败与恢复重试、历史候选媒体播放 / 盲评保存 / 揭晓 / 刷新恢复），截图写入 `test-results/`。
+1. `npm test`：`test/unit/`、`test/integration/`、`test/regression/` 共 66 项测试。
+2. `npm run test:e2e`：真实 Chrome 下 6 项端到端验收（保存后刷新持久化、双标签旧 revision 冲突、API 离线失败与恢复重试、简化历史候选一镜一题与一键保存、无片 / 本地视频 / 保存失败重试、旧多 check 项目高级盲评），截图写入 `test-results/`。
 
 手工验收：
 
@@ -203,7 +206,7 @@ node scripts/score.mjs <文件>          # 独立评分，支持评分数据包 
 node scripts/score.mjs <文件> --json   # JSON 输出
 ```
 
-`score.mjs` 刻意不 import 页面的评分实现，用独立代码复算同一公式。CI 在 `.github/workflows/ci.yml` 中先校验 `CHROME_PATH` 存在且可执行并打印版本，再依次运行四组测试；E2E 完整日志保存在 `RUNNER_TEMP/e2e.log`，并显式断言 4 个用例全部执行（tests 4 / pass 4 / fail 0）。失败时上传 `test-results/` 截图、DOM / 日志与服务日志。
+`score.mjs` 刻意不 import 页面的评分实现，用独立代码复算同一公式。CI 在 `.github/workflows/ci.yml` 中先校验 `CHROME_PATH` 存在且可执行并打印版本，再依次运行四组测试；E2E 完整日志保存在 `RUNNER_TEMP/e2e.log`，并显式断言 6 个用例全部执行（tests 6 / pass 6 / fail 0）。失败时上传 `test-results/` 截图、DOM / 日志与服务日志。
 
 ## 数据与隐私
 
@@ -240,6 +243,7 @@ node scripts/score.mjs <文件> --json   # JSON 输出
 - 本地演示无鉴权、无数据库；单进程文件锁不覆盖多个 API 进程同时写同一目录。
 - E2E 需要本机 Chrome / Chromium（或 CI 安装），不计入无浏览器的 `npm test`；找不到浏览器时会明确报错而不是跳过。无预装浏览器可用 `npm run test:e2e:prepare` 准备，浏览器缓存在 `.cache/chrome/` 且不提交。
 - 仓库内没有可公开分发的真实视频样片；本地授权素材只通过 `FRAMEFORGE_MEDIA_ROOT` 读取，其他场景可用 `sample.kind = none` 完成输入侧与流程验收。
+- 一镜一题简化视图只用于「历史候选 + 镜头唯一 check」的项目；其他项目保持完整 A/B / 多 check 评审。无片时的本地视频只是当前页面 object URL 临时预览，不上传、不写库，刷新后需重选。
 
 ## 文档
 

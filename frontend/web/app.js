@@ -133,6 +133,13 @@ const state = {
   blindQueue: [],
   blindIndex: 0,
   blindSubmitting: false,
+  demoAttemptId: null,
+  demoSubmitting: false,
+  demoSelection: null,
+  demoMediaReady: false,
+  demoObjectUrl: null,
+  demoUsedLocal: false,
+  advancedOpen: false,
   reveal: false,
   attemptShotId: null,
   attemptArm: 'B',
@@ -189,6 +196,24 @@ function formatTime(value) {
     minute: '2-digit',
     second: '2-digit'
   });
+}
+
+function releaseDemoObjectUrl() {
+  if (!state.demoObjectUrl) {
+    return;
+  }
+  URL.revokeObjectURL(state.demoObjectUrl);
+  state.demoObjectUrl = null;
+}
+
+function resetDemoState() {
+  releaseDemoObjectUrl();
+  state.demoAttemptId = null;
+  state.demoSubmitting = false;
+  state.demoSelection = null;
+  state.demoMediaReady = false;
+  state.demoUsedLocal = false;
+  state.advancedOpen = false;
 }
 
 function fieldLabel(key) {
@@ -382,6 +407,7 @@ function applyLoadedProject(payload) {
   state.blindQueue = [];
   state.blindIndex = 0;
   state.blindSubmitting = false;
+  resetDemoState();
   state.attemptArm = 'B';
   ensureSelection();
   state.attemptShotId = state.selectedShotId;
@@ -550,6 +576,8 @@ async function reloadFromServer(message = '已重新加载服务端最新项目�
   state.blindSession = false;
   state.blindQueue = [];
   state.blindIndex = 0;
+  state.blindSubmitting = false;
+  resetDemoState();
   ensureSelection();
   renderAll();
   toast(message, 'info', 4600);
@@ -1894,7 +1922,359 @@ function provenanceHtml(attempt) {
   return `<div class="hint">${esc(details.join(' · '))}</div>`;
 }
 
+function simplifiedDemoAttempts(project = state.project) {
+  return project.attempts.filter((attempt) => {
+    if (attempt.attemptMode !== 'historical') {
+      return false;
+    }
+    const shot = getShot(project, attempt.shotId);
+    return Array.isArray(shot?.checks) && shot.checks.length === 1;
+  });
+}
+
+function hasSimplifiedDemo(project = state.project) {
+  return simplifiedDemoAttempts(project).length > 0;
+}
+
+function findAttemptReview(attemptId, project = state.project) {
+  return project.reviews.find((review) => review.attemptId === attemptId) || null;
+}
+
+function currentDemoAttempt(project = state.project) {
+  const eligible = simplifiedDemoAttempts(project);
+  if (eligible.length === 0) {
+    return null;
+  }
+  const selected = eligible.find((attempt) => attempt.id === state.demoAttemptId);
+  if (selected) {
+    return selected;
+  }
+  const pending = eligible.find((attempt) => !findAttemptReview(attempt.id, project));
+  if (pending) {
+    return pending;
+  }
+  return eligible
+    .filter((attempt) => findAttemptReview(attempt.id, project))
+    .sort((left, right) =>
+      String(findAttemptReview(right.id, project)?.reviewedAt || '').localeCompare(
+        String(findAttemptReview(left.id, project)?.reviewedAt || '')
+      )
+    )[0];
+}
+
+function demoSourceName(attempt) {
+  const sample = attempt.sample;
+  if (!sample || sample.kind === 'none' || !sample.value) {
+    return '无样片（仅输入对照）';
+  }
+  if (sample.kind === 'file') {
+    return String(sample.value).split(/[\\/]/).pop() || '本地文件引用';
+  }
+  return 'URL 引用（盲评期不打开）';
+}
+
+function demoSourceHtml(attempt) {
+  const badges = [];
+  if (attempt.attemptMode === 'historical') {
+    badges.push(attempt.candidateLabel || '历史候选');
+    badges.push('历史素材');
+    if (attempt.provenance?.hasGenerationRecord === false) {
+      badges.push('无生成记录');
+    }
+  } else {
+    badges.push(attempt.candidateLabel || ARM_LABELS[attempt.arm] || '样片');
+  }
+  return `
+    <div class="demo-source">
+      ${badges.map((item) => `<span class="mini-chip">${esc(item)}</span>`).join('')}
+      <span class="demo-source-file">原文件：<span class="mono">${esc(
+        demoSourceName(attempt)
+      )}</span></span>
+    </div>
+    ${
+      state.demoUsedLocal
+        ? '<p class="hint">本次使用本地临时视频预览；未替换项目登记，刷新后需重选。</p>'
+        : ''
+    }`;
+}
+
+function demoResultHtml(attempt, review) {
+  const pass = review.items?.[0]?.pass === true;
+  return `
+    <p class="demo-recorded-verdict">已记录：<b>${pass ? '符合' : '不符合'}</b></p>
+    ${demoSourceHtml(attempt)}`;
+}
+
+function demoNextAttempt(attempt) {
+  return simplifiedDemoAttempts().find(
+    (item) => item.id !== attempt.id && !findAttemptReview(item.id)
+  );
+}
+
+function demoActionsHtml(attempt, review) {
+  if (!review) {
+    return '<div class="demo-actions" data-role="demo-actions"></div>';
+  }
+  const next = demoNextAttempt(attempt);
+  return `
+    <div class="demo-actions" data-role="demo-actions">
+      ${
+        next
+          ? '<button class="btn primary" type="button" data-action="demo-next">看另一条</button>'
+          : ''
+      }
+      <button class="btn ghost" type="button" data-action="demo-goto-shots">返回工作台</button>
+      <button class="btn ghost" type="button" data-action="demo-goto-reveal">查看揭晓</button>
+    </div>`;
+}
+
+function demoInitialMediaStatus(attempt) {
+  const kind = attempt.sample?.kind || 'none';
+  if (kind === 'file') {
+    return '视频加载中…';
+  }
+  if (kind === 'url') {
+    return 'URL 样片在盲评期不打开；可选择本地视频临时预览后再判定。';
+  }
+  return '无片（仅输入对照）；可选择本地视频临时预览后再判定。';
+}
+
+function demoMediaHtml(attempt, review) {
+  const recorded = Boolean(review);
+  const hasFileSample = attempt.sample?.kind === 'file' && Boolean(attempt.sample.value);
+  const status = recorded ? '已记录。可用播放器回看。' : demoInitialMediaStatus(attempt);
+  return `
+    <div class="demo-media" data-role="demo-media">
+      ${
+        hasFileSample
+          ? `<video class="demo-video" controls preload="${recorded ? 'metadata' : 'auto'}"
+              playsinline src="${esc(api.mediaUrl(attempt.id))}"></video>`
+          : `<video class="demo-video" controls preload="auto" playsinline hidden></video>
+            <div class="demo-media-empty">无片 / 盲评期不打开原地址</div>`
+      }
+      <p class="demo-media-status" data-role="demo-media-status" aria-live="polite">${esc(
+        status
+      )}</p>
+      ${
+        recorded
+          ? ''
+          : `<div class="demo-local-picker">
+              <label class="btn ghost small demo-file-label">
+                选择本地视频
+                <input id="demo-local-video" class="demo-file-input" type="file" accept="video/*" />
+              </label>
+              <span class="hint">仅本页临时播放，不上传、不写库；刷新后需重选。</span>
+            </div>`
+      }
+    </div>`;
+}
+
+function demoCardHtml(attempt, review) {
+  const shot = getShot(state.project, attempt.shotId);
+  const check = shot?.checks?.[0];
+  if (!check) {
+    return '<div class="empty-state"><p>该历史候选所在镜头没有唯一问题，已保留高级盲评入口。</p></div>';
+  }
+  const recorded = Boolean(review);
+  const verdicts = recorded
+    ? ''
+    : `<div class="demo-verdicts" data-role="demo-verdicts">
+        <button class="demo-verdict-btn pass" type="button" data-action="demo-verdict"
+          data-verdict="pass" aria-pressed="false" disabled>符合</button>
+        <button class="demo-verdict-btn fail" type="button" data-action="demo-verdict"
+          data-verdict="fail" aria-pressed="false" disabled>不符合</button>
+      </div>`;
+  return `
+    <div class="demo-card ${recorded ? 'is-recorded' : ''}" id="demo-card"
+      data-attempt-id="${esc(attempt.id)}">
+      <div class="demo-stage">${demoMediaHtml(attempt, review)}</div>
+      <div class="demo-prompt">
+        <p class="demo-question">${esc(check.label)}</p>
+        ${verdicts}
+        <p class="demo-media-status" data-role="demo-save-status" aria-live="polite"></p>
+        <div class="demo-result" data-role="demo-result" ${recorded ? '' : 'hidden'}>
+          ${recorded ? demoResultHtml(attempt, review) : ''}
+        </div>
+        ${demoActionsHtml(attempt, review)}
+      </div>
+    </div>`;
+}
+
+function renderDemoSection() {
+  const target = document.querySelector('#demo-section');
+  if (!target) {
+    return;
+  }
+  const eligible = simplifiedDemoAttempts();
+  const attempt = currentDemoAttempt();
+  if (!attempt) {
+    target.innerHTML = `
+      <div class="review-section-head">
+        <div>
+          <p class="eyebrow">DEMO REVIEW</p>
+          <h2>历史候选判定</h2>
+        </div>
+      </div>
+      <div class="empty-state">
+        <p>当前没有可用的历史候选。</p>
+        <button class="btn ghost" type="button" data-action="demo-goto-shots">返回工作台</button>
+      </div>`;
+    return;
+  }
+  if (state.demoAttemptId !== attempt.id) {
+    state.demoAttemptId = attempt.id;
+    state.demoSelection = null;
+    state.demoMediaReady = false;
+    state.demoUsedLocal = false;
+  }
+  const review = findAttemptReview(attempt.id);
+  target.innerHTML = `
+    <div class="review-section-head demo-head">
+      <div>
+        <p class="eyebrow">ONE-SHOT REVIEW</p>
+        <h2>看一镜，做一个判断</h2>
+        <p class="hint">每次只显示一条候选。先看视频，再点「符合」或「不符合」；点击即保存。</p>
+      </div>
+      <span class="chip">${eligible.length} 条历史候选</span>
+    </div>
+    ${demoCardHtml(attempt, review)}`;
+  bindDemoMedia(attempt, Boolean(review));
+  applyDemoSelection();
+}
+
+function applyDemoSelection() {
+  document.querySelectorAll('#demo-card [data-action="demo-verdict"]').forEach((button) => {
+    const selected = button.dataset.verdict === state.demoSelection;
+    button.classList.toggle('is-selected', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+function setDemoVerdictButtonsDisabled(disabled) {
+  document.querySelectorAll('#demo-card [data-action="demo-verdict"]').forEach((button) => {
+    button.disabled = disabled || !state.demoMediaReady || state.demoSubmitting;
+  });
+}
+
+function setDemoMediaStatus(text, tone = '') {
+  const target = document.querySelector('#demo-card [data-role="demo-media-status"]');
+  if (!target) {
+    return;
+  }
+  target.textContent = text;
+  target.dataset.tone = tone;
+}
+
+function bindDemoMedia(attempt, recorded) {
+  state.demoMediaReady = false;
+  setDemoVerdictButtonsDisabled(true);
+  if (recorded) {
+    setDemoMediaStatus('已记录。可用播放器回看。', 'success');
+    return;
+  }
+  const card = document.querySelector('#demo-card');
+  const video = card?.querySelector('.demo-video') || null;
+  const input = card?.querySelector('#demo-local-video') || null;
+  if (!card) {
+    return;
+  }
+
+  const fail = (message) => {
+    state.demoMediaReady = false;
+    setDemoVerdictButtonsDisabled(true);
+    setDemoMediaStatus(message, 'error');
+  };
+  const ready = () => {
+    if (!video || video.readyState < 2) {
+      return;
+    }
+    if (!video.videoWidth || !video.videoHeight) {
+      fail('播放失败（视频尺寸为 0），请换一条或选择本地视频。');
+      return;
+    }
+    state.demoMediaReady = true;
+    setDemoVerdictButtonsDisabled(false);
+    setDemoMediaStatus('视频已加载，可开始判定。', 'success');
+  };
+
+  if (video) {
+    for (const eventName of ['loadeddata', 'canplay', 'playing']) {
+      video.addEventListener(eventName, ready);
+    }
+    video.addEventListener('error', () => {
+      fail('播放失败（HTTP 错误、无法解码或文件不可用），请换一条或选择本地视频。');
+    });
+    video.addEventListener('stalled', () => {
+      if (!state.demoMediaReady) {
+        setDemoMediaStatus('视频加载中断，仍在等待可用数据…', 'error');
+      }
+    });
+    if (video.error) {
+      fail('播放失败（HTTP 错误、无法解码或文件不可用），请换一条或选择本地视频。');
+    } else if (video.readyState >= 2) {
+      ready();
+    }
+  }
+
+  input?.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (!file) {
+      return;
+    }
+    releaseDemoObjectUrl();
+    try {
+      state.demoObjectUrl = URL.createObjectURL(file);
+    } catch (error) {
+      fail(`无法读取本地视频：${error.message}`);
+      return;
+    }
+    state.demoUsedLocal = true;
+    state.demoMediaReady = false;
+    setDemoVerdictButtonsDisabled(true);
+    const empty = card.querySelector('.demo-media-empty');
+    if (empty) {
+      empty.hidden = true;
+    }
+    video.hidden = false;
+    video.src = state.demoObjectUrl;
+    video.load();
+    setDemoMediaStatus('正在加载本地视频…');
+  });
+}
+
+function renderAdvancedReview() {
+  const target = document.querySelector('#advanced-review-root');
+  if (!target) {
+    return;
+  }
+  if (!target.querySelector('#attempt-section')) {
+    target.innerHTML = `
+      <div class="review-root">
+        <section class="review-section" id="attempt-section"></section>
+        <div class="review-grid">
+          <section class="review-section" id="blind-section"></section>
+          <section class="review-section" id="reveal-section"></section>
+        </div>
+        <section class="review-section" id="stats-section"></section>
+      </div>`;
+  }
+  renderAttemptSection();
+  renderBlindSection();
+  renderRevealSection();
+  renderStatsSection();
+}
+
+function clearAdvancedReview() {
+  const target = document.querySelector('#advanced-review-root');
+  if (target) {
+    target.innerHTML = '<p class="hint">展开后加载登记表、A/B 盲评与统计。</p>';
+  }
+}
+
 function renderReviewView() {
+  releaseDemoObjectUrl();
+  state.demoMediaReady = false;
+  state.demoUsedLocal = false;
   if (state.project.shots.length === 0) {
     state.blindSession = false;
     state.blindQueue = [];
@@ -1920,6 +2300,24 @@ function renderReviewView() {
   }
 
   state.blindSession = false;
+  if (hasSimplifiedDemo()) {
+    dom.reviewRoot.innerHTML = `
+      <div class="review-root simplified-root">
+        <section class="review-section demo-section" id="demo-section"></section>
+        <details class="advanced-review" id="advanced-review" ${state.advancedOpen ? 'open' : ''}>
+          <summary>高级：登记样片与 A/B 实验</summary>
+          <div id="advanced-review-root" class="advanced-review-root">
+            <p class="hint">展开后加载登记表、A/B 盲评与统计。</p>
+          </div>
+        </details>
+      </div>`;
+    renderDemoSection();
+    if (state.advancedOpen) {
+      renderAdvancedReview();
+    }
+    return;
+  }
+
   dom.reviewRoot.innerHTML = `
     <div class="review-root">
       <section class="review-section" id="attempt-section"></section>
@@ -2424,6 +2822,161 @@ function laterBlind() {
   toast('已暂停盲评；下次开始会重新打乱顺序。', 'info');
 }
 
+function markDemoCardRecorded(attempt, review, { justSaved = false } = {}) {
+  const card = document.querySelector('#demo-card');
+  if (!card) {
+    renderReviewView();
+    return;
+  }
+  card.classList.add('is-recorded');
+  const verdicts = card.querySelector('[data-role="demo-verdicts"]');
+  if (verdicts) {
+    verdicts.hidden = true;
+  }
+  const localPicker = card.querySelector('.demo-local-picker');
+  if (localPicker) {
+    localPicker.hidden = true;
+  }
+  const result = card.querySelector('[data-role="demo-result"]');
+  if (result) {
+    result.hidden = false;
+    result.innerHTML = demoResultHtml(attempt, review);
+  }
+  const actions = card.querySelector('[data-role="demo-actions"]');
+  if (actions) {
+    actions.outerHTML = demoActionsHtml(attempt, review);
+  }
+  const saveStatus = card.querySelector('[data-role="demo-save-status"]');
+  if (saveStatus) {
+    saveStatus.textContent = justSaved ? '已保存到本地 API。' : '';
+    saveStatus.dataset.tone = justSaved ? 'success' : '';
+  }
+  setDemoMediaStatus('已记录。可用播放器回看。', 'success');
+  setDemoVerdictButtonsDisabled(true);
+}
+
+async function handleDemoVerdict(verdict) {
+  if (verdict !== 'pass' && verdict !== 'fail') {
+    return;
+  }
+  if (state.demoSubmitting) {
+    return;
+  }
+  const attempt = currentDemoAttempt();
+  if (!attempt) {
+    return;
+  }
+  if (findAttemptReview(attempt.id)) {
+    renderReviewView();
+    return;
+  }
+  if (!state.demoMediaReady) {
+    toast('视频尚未加载完成或播放失败，暂时不能判定。', 'error', 4200);
+    return;
+  }
+  if (!state.ready || !state.apiOnline) {
+    toast('本地 API 未连接，本轮判定未记录；请恢复连接后重试。', 'error', 6200);
+    return;
+  }
+  const shot = getShot(state.project, attempt.shotId);
+  const check = shot?.checks?.[0];
+  if (!check) {
+    toast('该历史候选没有唯一问题，请到高级盲评处理。', 'error', 5200);
+    return;
+  }
+  const blind = buildBlindQueue(state.project, { seed: 1 }).find(
+    (item) => item.attemptId === attempt.id
+  );
+  const previousProject = state.project;
+  const result = submitReview(previousProject, {
+    attemptId: attempt.id,
+    blindId: blind?.blindId,
+    items: [{ checkId: check.id, pass: verdict === 'pass' }],
+    now: nowIso()
+  });
+  if (!result.ok) {
+    if (result.code === 'already-reviewed') {
+      renderReviewView();
+      return;
+    }
+    toast(result.message, 'error', 5200);
+    return;
+  }
+
+  const review = result.review;
+  state.demoSubmitting = true;
+  state.demoSelection = verdict;
+  applyDemoSelection();
+  setDemoVerdictButtonsDisabled(true);
+  const saveStatus = document.querySelector(
+    '#demo-card [data-role="demo-save-status"]'
+  );
+  if (saveStatus) {
+    saveStatus.textContent = '保存中…';
+    saveStatus.dataset.tone = '';
+  }
+  state.project = result.project;
+  try {
+    // 服务端 PUT 成功后才显示“已记录”与来源；失败必须保留当前视频与选择。
+    await persist({ quiet: true });
+    invalidateResplitPreview();
+    renderHeader();
+    markDemoCardRecorded(attempt, review, { justSaved: true });
+    if (state.advancedOpen) {
+      renderAdvancedReview();
+    }
+  } catch (error) {
+    state.project = previousProject;
+    renderHeader();
+    state.demoSubmitting = false;
+    if (saveStatus?.isConnected) {
+      saveStatus.textContent = `保存失败，本轮判定未记录，可重试：${formatApiError(error)}`;
+      saveStatus.dataset.tone = 'error';
+    }
+    setDemoVerdictButtonsDisabled(false);
+    applyDemoSelection();
+    return;
+  } finally {
+    state.demoSubmitting = false;
+  }
+}
+
+function showNextDemoAttempt() {
+  const attempt = currentDemoAttempt();
+  if (!attempt) {
+    return;
+  }
+  const next = demoNextAttempt(attempt);
+  if (!next) {
+    toast('没有其它待判定的历史候选。', 'info');
+    return;
+  }
+  releaseDemoObjectUrl();
+  state.demoAttemptId = next.id;
+  state.demoSelection = null;
+  state.demoMediaReady = false;
+  state.demoUsedLocal = false;
+  renderReviewView();
+  document.querySelector('#demo-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function gotoDemoReveal() {
+  state.reveal = true;
+  state.advancedOpen = true;
+  renderReviewView();
+  const details = document.querySelector('#advanced-review');
+  if (details) {
+    details.open = true;
+    renderAdvancedReview();
+    details.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function gotoDemoShots() {
+  releaseDemoObjectUrl();
+  switchView('shots');
+}
+
 /* ---------------- 揭晓与统计 ---------------- */
 
 function renderRevealSection() {
@@ -2855,6 +3408,26 @@ function bindEvents() {
     }
   });
 
+  document.addEventListener(
+    'toggle',
+    (event) => {
+      if (event.target?.id !== 'advanced-review') {
+        return;
+      }
+      state.advancedOpen = event.target.open;
+      if (state.advancedOpen) {
+        renderAdvancedReview();
+      } else {
+        clearAdvancedReview();
+      }
+    },
+    true
+  );
+
+  window.addEventListener('pagehide', () => {
+    releaseDemoObjectUrl();
+  });
+
   document.addEventListener('change', (event) => {
     const target = event.target;
     if (target.id === 'project-name') {
@@ -3038,6 +3611,18 @@ async function handleAction(action, element) {
       return;
     case 'copy-prompt':
       doCopyPrompt();
+      return;
+    case 'demo-verdict':
+      await handleDemoVerdict(element.dataset.verdict);
+      return;
+    case 'demo-next':
+      showNextDemoAttempt();
+      return;
+    case 'demo-goto-shots':
+      gotoDemoShots();
+      return;
+    case 'demo-goto-reveal':
+      gotoDemoReveal();
       return;
     case 'start-blind':
       startBlind();

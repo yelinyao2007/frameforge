@@ -300,7 +300,7 @@ splitScript(scriptText, { now })
 - 三块视图：
   1. 剧本与拆镜：原文、样例、整本拆镜、重拆预览、镜头摘要。
   2. 镜头工作台：搜索、列表、字段表单、锁、checks、资产、历史、冲突框、重抽、packet。
-  3. 样片与盲评：登记、attempt 表、盲评批次、揭晓、统计、目标清单、导出。
+  3. 样片与盲评：默认简化视图为“一镜一题、符合 / 不符合一键保存”；完整登记、attempt 表、盲评批次、揭晓、统计、目标清单与导出收在默认折叠的「高级：登记样片与 A/B 实验」中，旧 A/B / 多 check 项目仍直接显示完整界面。
 - 所有用户内容经 `esc()` 转义；外部样片 URL 仅允许 `http/https`，用 `noopener noreferrer` 打开；盲评期 URL 不写入可见文本或 `href`。
 - 状态提示：顶部显示本地 API 地址、服务端 revision、保存 / 保存冲突 / API 未连接状态；另用 toast 提示冲突、校验与 packet 警告。
 - 事件使用 `data-action` 委托；表单提交阻止默认行为并调用核心库或 API。
@@ -309,12 +309,13 @@ splitScript(scriptText, { now })
 
 ## 11. 测试
 
-- `npm test`（unit + integration + regression）64 项，覆盖：
+- `npm test`（unit + integration + regression）66 项，覆盖：
   - 拆镜：空输入、场标题、偏移一致性、重复文本、长动作、对白主体、确定性；
   - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认、盲评后 checks 锁定；
   - packet：完整性、资产过滤、警告、rulesRevision；
   - 样片与盲评：B 快照、take 递增、盲评洗牌 / 隐藏、队列不泄露 URL / 文件名 / take / 组别、hit / duplicate、手工指标、导出；
   - 历史候选：旧 AB 兼容、历史登记约束、队列隐私、historical 桶不进 AB 分母、bundle / JSONL / CLI 一致；
+  - 简化演示种子：段 4 镜头只有唯一问题「叶公抬头看雕龙，这一镜是近景吗？」，`pass=true/false` 分别归一化为 hit / miss 且可再次载入；
   - 盲评保存：镜头 checks 事后变更时按 attempt 冻结快照提交仍可保存；无快照的旧 attempt 回退当前 checks；
   - 媒体路由：临时素材根与自写假字节，200 / 206 三种 Range / 416 / HEAD / CORS、缺失 / 越界 / 文本文件 404、未配置 503；
   - 导入校验：往返、非法 JSON / schema、重复 ID / 未知引用、五类非法 review / source / reference 形态、错误路径；
@@ -324,13 +325,15 @@ splitScript(scriptText, { now })
   - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值、模板 meta 行；
   - API / 存储：临时目录与随机端口上的健康检查、创建、拆镜、镜头编辑 / 锁定、GET / 列表一致、关闭重启恢复、项目与镜头 revision 冲突、导入 id 冲突、评分一致、错误码 / 405 / 非法 JSON / CORS；
   - 静态边界：`/src/web/`、`/shared/` 映射与 `/src/lib/` 旧路径兼容；拒绝 `.data`、`backend`、`test`、`harness`、`.git`、`package.json` 与 `/api`。
-- `npm run test:e2e` 4 项，使用系统 Chrome/Chromium + CDP（不引入 Playwright/Puppeteer）：
+- `npm run test:e2e` 6 项，使用系统 Chrome/Chromium + CDP（不引入 Playwright/Puppeteer）：
   - 载入样例 → 拆镜 → 锁定 subject、设置 framing 近景 → 保存 → 刷新后断言锁与景别保留；
   - 双标签：A 保存后 B 用旧 revision 保存，出现明确冲突状态，服务端保留 A 的值且版本不推进；
   - 页面已加载后关闭 API，保存显示“API 未连接”；同一端口/数据目录恢复后点击重试成功写入；
-  - 导入含 2 条历史候选的项目，通过不透明媒体路由播放并请求 Range；盲评期不泄露标签 / 来源 / 文件名，全部通过后服务端先保存再推进；揭晓显示中性标签与“无生成记录”，刷新后评审与统计仍恢复。
+  - 简化历史候选：运行时用 canvas + MediaRecorder 生成真实可解码 WebM，经不透明媒体路由播放并断言时间推进、暂停与画面尺寸；默认只有一个问题与两个按钮，判定前不泄露标签 / 来源 / 文件名；点击后服务端成功才显示「已记录」与来源；第二条、揭晓、刷新恢复与 historical 统计一并校验；
+  - 无片 / 本地视频 / 保存失败：无片时按钮禁用；选择本地视频后临时播放且不显示文件名；注入 PUT 500 后不显示「已记录」、不前进、保留视频与选择；重试成功写入；
+  - 旧多 check 项目：不含简化条件时仍显示完整评审界面，可进入盲评并逐项提交，服务端记录 4 项 checks。
 - 无预装 Chrome 时可用 `npm run test:e2e:prepare` 复用本机浏览器，或用固定版本 `@puppeteer/browsers@3.3.0` 下载 Chrome for Testing 到 `.cache/chrome/`（不提交）；`CHROME_PATH` 始终优先。
-- E2E 失败时把截图、DOM、页面日志写入 `test-results/`；CI 校验 `CHROME_PATH` 存在且可执行、保存完整 E2E 日志，并显式断言 tests 4 / pass 4 / fail 0，失败时上传证据。
+- E2E 失败时把截图、DOM、页面日志写入 `test-results/`；CI 校验 `CHROME_PATH` 存在且可执行、保存完整 E2E 日志，并显式断言 tests 6 / pass 6 / fail 0，失败时上传证据。
 
 ## 12. 关键取舍
 

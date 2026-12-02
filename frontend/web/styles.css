@@ -1663,6 +1663,239 @@ summary:focus-visible {
   margin-top: 10px;
 }
 
+/* ---------- 默认一镜一判演示 ---------- */
+.simplified-root {
+  gap: 14px;
+}
+
+.demo-section {
+  padding: 22px;
+}
+
+.demo-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(300px, 0.88fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+.demo-stage,
+.demo-prompt {
+  min-width: 0;
+}
+
+.demo-media {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  height: 100%;
+}
+
+.demo-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(123, 200, 185, 0.28);
+  background: #000;
+  object-fit: contain;
+}
+
+.demo-media-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--line-strong);
+  background:
+    linear-gradient(135deg, rgba(123, 200, 185, 0.05), rgba(233, 178, 94, 0.035)),
+    rgba(0, 0, 0, 0.22);
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.demo-media-status {
+  margin: 0;
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.demo-media-status[data-tone="success"] {
+  color: var(--ok);
+}
+
+.demo-media-status[data-tone="error"] {
+  color: var(--danger);
+}
+
+.demo-local-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.demo-local-picker .hint {
+  margin: 0;
+}
+
+.demo-file-label {
+  position: relative;
+  overflow: hidden;
+}
+
+.demo-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.demo-prompt {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding: 8px 2px;
+}
+
+.demo-question {
+  margin: 0;
+  font-size: clamp(20px, 2vw, 28px);
+  line-height: 1.45;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.demo-verdicts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.demo-verdict-btn {
+  min-height: 64px;
+  padding: 12px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text);
+  font: inherit;
+  font-size: 19px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.demo-verdict-btn.pass {
+  color: var(--ok);
+  border-color: rgba(130, 199, 154, 0.42);
+  background: rgba(130, 199, 154, 0.08);
+}
+
+.demo-verdict-btn.fail {
+  color: var(--danger);
+  border-color: rgba(226, 131, 119, 0.42);
+  background: rgba(226, 131, 119, 0.08);
+}
+
+.demo-verdict-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: currentColor;
+}
+
+.demo-verdict-btn.is-selected {
+  box-shadow: 0 0 0 2px rgba(233, 178, 94, 0.35);
+}
+
+.demo-verdict-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.demo-result {
+  padding: 14px 15px;
+  border: 1px solid rgba(130, 199, 154, 0.35);
+  border-radius: var(--radius-md);
+  background: rgba(130, 199, 154, 0.07);
+}
+
+.demo-recorded-verdict {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+.demo-recorded-verdict b {
+  color: var(--ok);
+}
+
+.demo-source {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted-strong);
+}
+
+.demo-source-file {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
+.demo-actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.advanced-review {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.014);
+  padding: 12px 14px;
+}
+
+.advanced-review > summary {
+  cursor: pointer;
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.advanced-review > summary::marker {
+  color: var(--accent);
+}
+
+.advanced-review-root {
+  margin-top: 14px;
+}
+
+.advanced-review-root .review-root {
+  gap: 14px;
+}
+
+@media (max-width: 920px) {
+  .demo-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .demo-question {
+    font-size: 21px;
+  }
+}
+
 /* ---------- 评分统计 ---------- */
 .metrics-grid {
   display: grid;

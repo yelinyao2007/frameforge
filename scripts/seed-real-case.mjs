@@ -12,7 +12,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ProjectStore, StoreConflictError } from '../backend/store.mjs';
-import { createDefaultChecks, createProject, createShot, normalizeProject } from '../shared/model.js';
+import { createProject, createShot, normalizeProject } from '../shared/model.js';
 import { deriveShotFields } from '../shared/split.js';
 import { registerAttempt } from '../shared/review.js';
 import { nowIso } from '../shared/ids.js';
@@ -21,6 +21,26 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PROJECT_ID = 'project-ye-gong-hao-long-seg4';
 const SHOT_ID = 'shot-ye-gong-hao-long-seg4';
 const DEFAULT_DATA_DIR = resolve(ROOT, '.data', 'projects');
+
+export const SEGMENT4_CHECK = {
+  id: 'check-seg4-close-up',
+  label: '叶公抬头看雕龙，这一镜是近景吗？'
+};
+
+export function createSegment4Shot({ segmentText, heading, sceneLabel, now }) {
+  const fields = deriveShotFields({ quote: segmentText, sceneLabel, variant: 0 });
+  fields.durationSec = 9;
+  return createShot({
+    id: SHOT_ID,
+    title: heading || '段4｜历史候选',
+    source: { quote: segmentText, start: 0, end: segmentText.length },
+    sceneLabel,
+    fields,
+    checks: [{ ...SEGMENT4_CHECK }],
+    now,
+    reason: '真实案例种子：按 manifest 段 4 元数据生成'
+  });
+}
 
 function usage() {
   console.log(`用法：node scripts/seed-real-case.mjs [选项]
@@ -189,19 +209,7 @@ async function buildProject({ manifest, mediaRoot, now }) {
   const scriptMeta = manifest.segment4.script;
   const heading = typeof scriptMeta.heading === 'string' ? scriptMeta.heading.trim() : '';
   const sceneLabel = sceneLabelFromHeading(heading);
-  const fields = deriveShotFields({ quote: segmentText, sceneLabel, variant: 0 });
-  fields.durationSec = 9;
-
-  const shot = createShot({
-    id: SHOT_ID,
-    title: heading || '段4｜历史候选',
-    source: { quote: segmentText, start: 0, end: segmentText.length },
-    sceneLabel,
-    fields,
-    checks: createDefaultChecks(),
-    now,
-    reason: '真实案例种子：按 manifest 段 4 元数据生成'
-  });
+  const shot = createSegment4Shot({ segmentText, heading, sceneLabel, now });
 
   let project = createProject({
     id: PROJECT_ID,
@@ -314,4 +322,8 @@ async function main() {
   }
 }
 
-await main();
+const invokedDirectly =
+  process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) {
+  await main();
+}
