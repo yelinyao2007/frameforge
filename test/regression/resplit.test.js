@@ -6,8 +6,8 @@ import {
   getShot,
   normalizeProject,
   validateProject
-} from '../src/lib/model.js';
-import { splitScript } from '../src/lib/split.js';
+} from '../../shared/model.js';
+import { splitScript } from '../../shared/split.js';
 import {
   addAsset,
   applyResplit,
@@ -15,9 +15,9 @@ import {
   setScriptText,
   setTargetShotIds,
   updateShot
-} from '../src/lib/editing.js';
-import { registerAttempt, submitReview } from '../src/lib/review.js';
-import { LATER, NOW } from './fixtures.js';
+} from '../../shared/editing.js';
+import { registerAttempt, submitReview } from '../../shared/review.js';
+import { LATER, NOW } from '../fixtures.js';
 
 const SCRIPT_TWO_SCENES = `第一场 清晨·房间
 

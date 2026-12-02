@@ -371,3 +371,59 @@ localStorage：仅 frameforge.lastProjectId 与待迁移旧 key，没有新的�
 - 已有镜头时，未应用的剧本修改只保留在本页内存，刷新会丢失；这是避免 `source` 偏移失效的有意限制。
 - 当前 in-app Browser 指针视口不可用，纵切只完成启动、输入、刷新渲染与 API 写入/恢复核对，没有完成按钮点击级 UI 回归。历史 headless Chrome 烟测结果属于旧版本，不等同于本轮完整 UI 验证。
 - 模型输入调研中，Runway Gen-4 指南本次返回 403、Veo 文档抓取失败；相关参数与能力结论仍待人工复核，且未做付费生成验证。
+
+## 7. 工程整改：目录分层、测试分组与真实浏览器 E2E
+
+基线：`d62ee19`。保留既有 API 契约、启动命令、页面入口 `/src/web/`、根路径 302、localStorage key、迁移流程与 harness 相对路径语义。
+
+### 7.1 目录与启动
+
+- `src/lib/` → `shared/`；`src/web/` → `frontend/web/`；`scripts/serve.mjs` → `frontend/serve.mjs`；`server/` → `backend/`。
+- `scripts/serve.mjs` 改为薄兼容入口，`npm start`、`npm run web` 与 `node scripts/serve.mjs` 均可用。
+- 静态服务器映射 `/src/web/` → `frontend/web/`、`/shared/` → `shared/`，并保留 `/src/lib/` 旧路径兼容；根路径仍 302 到 `/src/web/`；仍拒绝 `.data`、`backend`、`test`、`harness`、`.git`、`package.json` 与 `/api`。
+- `npm run api` 指向 `backend/main.mjs`；`npm run dev` 同时启动 `backend/main.mjs` 与 `frontend/serve.mjs`。
+- 浏览器 import 改为 `../../shared/*.js`；API、测试、评分脚本、fixtures 的 import 同步更新。
+- README、架构、设计、API 契约与 harness 文档中的路径引用已更新。
+
+### 7.2 离线保存与重试
+
+页面已加载后 API 离线：
+
+- 保存失败进入“API 未连接”状态，不显示“已保存”；
+- 记录 `state.pendingRetry`，保留当前表单 / 本地修改；
+- “重试连接”先请求 `/api/health`，成功后重放上次失败写入，而不是调用 `bootstrap()` 丢弃本地编辑；
+- 项目 PUT、镜头保存、覆盖保存与重抽失败均登记对应重试动作。
+
+### 7.3 测试分组
+
+| 命令 | 通过数 |
+| --- | --- |
+| `npm run test:unit` | 27 |
+| `npm run test:integration` | 7 |
+| `npm run test:regression` | 18 |
+| `npm test` | 52 |
+| `npm run test:e2e` | 3 |
+
+集成测试补充：根路径 302、`/src/web/`、`/shared/`、旧 `/src/lib/`、敏感路径拒绝、编码穿越拒绝、项目级与镜头级 409 不覆盖。
+
+### 7.4 真实浏览器 E2E
+
+`test/e2e/` 为零依赖 Chrome DevTools Protocol 实现：系统 Chrome/Chromium + Node 全局 `WebSocket`，`CHROME_PATH` 可覆盖，不使用 Playwright/Puppeteer。每个场景使用临时数据目录、系统分配端口与临时浏览器 profile；失败时把截图、DOM、页面日志写入 `test-results/`。
+
+实际运行：
+
+```text
+npm run test:e2e
+Chrome: C:/Program Files/Google/Chrome/Application/chrome.exe
+tests 3 / pass 3 / fail 0
+```
+
+场景与证据：
+
+1. 载入样例 → 整本拆镜 → 打开首镜 → 点击 `[data-lock="subject"]` → `[data-field="framing"]` 设为 `近景` → 提交 → 刷新；断言锁与景别保留，并核对服务端。截图 `test-results/save-persist-after-reload.png`（镜头工作台可见“已锁定”和“近景”）。
+2. 同一项目打开 A/B 两个标签；A 保存主体后，B 用旧 revision 保存；B 显示“保存冲突”与重新加载入口，服务端保留 A 的值且 revision 不推进。截图 `test-results/stale-revision-conflict-tab-b.png`。
+3. 页面加载并拆镜后关闭 API；修改主体并保存，显示“API 未连接”和重试按钮；同一端口 / 数据目录恢复 API 后点击重试成功。截图 `test-results/api-offline-save-failure.png`、`test-results/api-offline-retry-success.png`。
+
+### 7.5 CI
+
+`.github/workflows/ci.yml`：Ubuntu + Node 22 + `npm ci` + `browser-actions/setup-chrome`；用 `RUNNER_TEMP` 数据目录与独立端口启动 API / 静态前端，轮询 `/api/health` 与 `/src/web/`；依次运行 unit、integration、regression、e2e；失败上传 `test-results/` 与 API / 前端日志；`always()` 停止后台进程。运行依赖仍为零（仅测试由 CI 安装 Chrome）。

@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { clone } from '../src/lib/model.js';
-import { addAsset, updateShot } from '../src/lib/editing.js';
+import { clone } from '../../shared/model.js';
+import { addAsset, updateShot } from '../../shared/editing.js';
 import {
   compilePacket,
   formatPacketParameters,
   packetFileName,
   packetToJson
-} from '../src/lib/packet.js';
-import { NOW, buildSampleProject } from './fixtures.js';
+} from '../../shared/packet.js';
+import { NOW, buildSampleProject } from '../fixtures.js';
 
 test('packet 完整性：画面 prompt、参数、checks、rulesRevision 与警告', () => {
   const project = buildSampleProject();

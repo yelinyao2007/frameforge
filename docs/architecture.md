@@ -7,27 +7,29 @@
 ```text
 浏览器
   http://127.0.0.1:4173/src/web/
+        │  /src/web/ → frontend/web/；/shared/ → shared/
         │  fetch(JSON)，仅访问 http://127.0.0.1:8787/api
         ▼
-server/main.mjs  (API，默认 127.0.0.1:8787)
-  ├─ 导入 src/lib/model.js / split.js / editing.js / review.js
+backend/main.mjs  (API，默认 127.0.0.1:8787)
+  ├─ 导入 shared/model.js / split.js / editing.js / review.js
   ├─ 校验、命令执行、revision、评分均以服务端结果为准
-  └─ server/store.mjs
+  └─ backend/store.mjs
         └─ .data/projects/<encodeURIComponent(project-id)>.json
 
-scripts/serve.mjs  (静态前端，默认 127.0.0.1:4173)
-  └─ 只读 src/ 白名单；不代理 /api，不读取 .data、server、test、harness
+frontend/serve.mjs  (静态前端，默认 127.0.0.1:4173)
+  └─ 只读 frontend/web/ 与 shared/ 白名单；/src/lib/ 仅作旧路径兼容；
+     不代理 /api，不读取 .data、backend、test、harness
 ```
 
-- `npm run api`：启动 API。
-- `npm run web`（或 `npm start`）：启动静态前端。
+- `npm run api`：启动 `backend/main.mjs`。
+- `npm run web`（或 `npm start`）：启动 `frontend/serve.mjs`；`scripts/serve.mjs` 是同一入口的薄兼容层。
 - `npm run dev`：零依赖双进程启动器；任一子进程退出时停止另一个。
 
 两个进程可独立启动、独立停止。浏览器入口只由静态服务器提供；项目读写只由 API 提供。
 
 ## 2. 权威与共享层
 
-`src/lib/*.js` 仍是纯 ESM 领域层，无 DOM、无 Node API、无网络：
+`shared/*.js` 仍是纯 ESM 领域层，无 DOM、无 Node API、无网络：
 
 | 模块 | API 侧用途 |
 | --- | --- |
@@ -77,7 +79,7 @@ scripts/serve.mjs  (静态前端，默认 127.0.0.1:4173)
 
 ## 5. 浏览器保存队列
 
-`src/web/app.js` 中所有写操作进入单一串行队列：
+`frontend/web/app.js` 中所有写操作进入单一串行队列：
 
 1. 每次写操作排队执行，避免旧响应晚到覆盖新状态。
 2. `PUT /api/projects/:id` 使用当前服务端 revision；成功后更新页面保存的 revision。
@@ -99,7 +101,7 @@ scripts/serve.mjs  (静态前端，默认 127.0.0.1:4173)
 - API 与静态服务器只绑定 `127.0.0.1`。
 - 本地演示无鉴权，不假设多用户。
 - CORS 默认只允许 `http://127.0.0.1:4173` 与 `http://localhost:4173`；可用 `FRAMEFORGE_CORS_ORIGINS` 逗号分隔扩展。允许列表外的 Origin 返回 403。
-- 静态服务器仅允许 `src/` 下的规范化路径；拒绝 `.data`、`server`、`test`、`harness`、`.git`、`package.json` 与 `/api/*`。
+- 静态服务器仅允许 `frontend/web/` 与 `shared/` 下的规范化路径，并保留 `/src/lib/` 旧路径映射；拒绝 `.data`、`backend`、`test`、`harness`、`.git`、`package.json` 与 `/api/*`。
 - 不调用付费视频、转写或托管 API；样片仍由用户自行登记引用，不上传、不读取视频文件。
 
 ## 7. 旧数据迁移
@@ -115,7 +117,7 @@ scripts/serve.mjs  (静态前端，默认 127.0.0.1:4173)
 | 场景 | 行为 |
 | --- | --- |
 | API 未启动 | 页面显式显示“API 未连接”，提供重试连接；不创建本地项目，不回退 localStorage |
-| API 运行中断 | 保存失败并标红状态；恢复后可重试连接/重新加载 |
+| API 运行中断 | 保存失败并标红状态，保留待重试写入；恢复 API 后“重试连接”先探测 health，再重放上次失败保存，成功后才显示已保存 |
 | 项目 revision 冲突 | 拒绝覆盖，提示重新加载；页面进入阻塞保存状态 |
 | 镜头 revision 冲突 | 展示冲突框，可重新加载镜头或明确按最新 revision 覆盖 |
 | 文件损坏 | 启动时跳过该文件并警告；其他项目正常加载 |
@@ -135,5 +137,19 @@ npm run web   # 终端 B
 4. 在镜头工作台修改字段、锁定字段并保存（`PATCH /projects/:id/shots/:shotId`）。
 5. 停止 API 再启动，保持同一数据目录。
 6. 刷新页面，GET 恢复镜头、字段、锁定与 revision。
+
+## 10. 测试分组与 CI
+
+| 命令 | 目录 | 浏览器 | 内容 |
+| --- | --- | --- | --- |
+| `npm run test:unit` | `test/unit/` | 否 | 拆镜、编辑、重抽、packet、盲评、harness、导入校验 |
+| `npm run test:integration` | `test/integration/` | 否 | API 契约与持久化、静态白名单、`/src/web/`、`/shared/`、旧 `/src/lib/` 与根路径 302 |
+| `npm run test:regression` | `test/regression/` | 否 | 项目 JSON 往返、重拆、独立评分脚本 |
+| `npm test` | 上述三组 | 否 | unit + integration + regression |
+| `npm run test:e2e` | `test/e2e/` | 是 | 系统 Chrome/Chromium + CDP：持久化、双标签冲突、API 离线与重试 |
+
+- E2E 不依赖 Playwright/Puppeteer；用临时端口、临时数据目录启动 `backend/main.mjs` 与 `frontend/serve.mjs`，通过 `Page.addScriptToEvaluateOnNewDocument` 注入 `FRAMEFORGE_API_BASE`。
+- 失败时把截图、DOM 与页面日志写到 `test-results/`（已忽略，不提交）；CI 在失败时上传 `test-results/` 与服务日志。
+- `.github/workflows/ci.yml` 在 Ubuntu 上安装 Node 22 与 Chrome，使用 `RUNNER_TEMP` 数据目录启动 API/静态服务并轮询 `/api/health` 与 `/src/web/`，依次运行四组测试，`always()` 清理后台进程。
 
 本轮实际验证命令与结果见 `docs/qoder-development-log.md`。

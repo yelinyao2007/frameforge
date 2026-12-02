@@ -11,11 +11,11 @@ import {
   createProject,
   getShot,
   normalizeProject
-} from '../src/lib/model.js';
-import { createId, nowIso } from '../src/lib/ids.js';
-import { splitScript } from '../src/lib/split.js';
-import { rerollShot, updateShot } from '../src/lib/editing.js';
-import { computeMetrics } from '../src/lib/review.js';
+} from '../shared/model.js';
+import { createId, nowIso } from '../shared/ids.js';
+import { splitScript } from '../shared/split.js';
+import { rerollShot, updateShot } from '../shared/editing.js';
+import { computeMetrics } from '../shared/review.js';
 import { ProjectStore, StoreConflictError, StoreNotFoundError } from './store.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');

@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseProjectJson } from '../src/lib/model.js';
-import { computeMetrics } from '../src/lib/review.js';
-import { startApiServer } from '../server/main.mjs';
-import { startServer as startStaticServer } from '../scripts/serve.mjs';
-import { NOW, SAMPLE_SCRIPT } from './fixtures.js';
+import { parseProjectJson } from '../../shared/model.js';
+import { computeMetrics } from '../../shared/review.js';
+import { startApiServer } from '../../backend/main.mjs';
+import { startServer as startStaticServer } from '../../frontend/serve.mjs';
+import { NOW, SAMPLE_SCRIPT } from '../fixtures.js';
 
 async function makeTempDir() {
   return mkdtemp(join(tmpdir(), 'frameforge-api-test-'));
@@ -224,6 +224,17 @@ test('API：过期项目版本与镜头 revision 返回 409 且不覆盖', async
     assert.equal(current.payload.project.shots[0].title, shot.title);
     assert.equal(current.payload.project.shots[0].revision, shot.revision);
 
+    const stalePatch = await call(api, `/projects/${id}`, {
+      method: 'PATCH',
+      body: {
+        expectedRevision: split.revision - 1,
+        name: '项目级旧版本不应写入'
+      }
+    });
+    assert.equal(stalePatch.status, 409);
+    assert.equal(stalePatch.payload.error.code, 'revision_conflict');
+    assert.equal(stalePatch.payload.error.currentRevision, split.revision);
+
     const stalePut = await call(api, `/projects/${id}`, {
       method: 'PUT',
       body: {
@@ -236,6 +247,7 @@ test('API：过期项目版本与镜头 revision 返回 409 且不覆盖', async
 
     const after = await call(api, `/projects/${id}`);
     assert.equal(after.payload.revision, split.revision);
+    assert.equal(after.payload.project.name, 'API 纵切项目');
     assert.deepEqual(after.payload.project, current.payload.project);
   });
 });
@@ -346,19 +358,41 @@ test('API：错误路径 / 方法 / JSON 与 CORS 预检', async () => {
   });
 });
 
-test('静态服务器：只提供 src/，拒绝数据、服务端、测试与 harness 路径', async () => {
+test('静态服务器：/src/web/ 与 /shared/ 映射、旧入口兼容与敏感路径拒绝', async () => {
   const server = await startStaticServer(0);
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
   try {
+    const root = await fetch(`${base}/`, { redirect: 'manual' });
+    assert.equal(root.status, 302);
+    assert.equal(root.headers.get('location'), '/src/web/');
+
     const page = await fetch(`${base}/src/web/`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /帧序工坊/);
 
+    const noSlash = await fetch(`${base}/src/web`, { redirect: 'manual' });
+    assert.equal(noSlash.status, 302);
+    assert.equal(noSlash.headers.get('location'), '/src/web/');
+
+    const app = await fetch(`${base}/src/web/app.js`);
+    assert.equal(app.status, 200);
+    assert.match(await app.text(), /\.\.\/\.\.\/shared\/model\.js/);
+
+    const shared = await fetch(`${base}/shared/model.js`);
+    assert.equal(shared.status, 200);
+    assert.match(shared.headers.get('content-type') || '', /javascript/);
+    assert.match(await shared.text(), /normalizeProject/);
+
+    const legacyShared = await fetch(`${base}/src/lib/model.js`);
+    assert.equal(legacyShared.status, 200);
+    assert.match(await legacyShared.text(), /normalizeProject/);
+
     for (const path of [
       '/.data/projects/project-test.json',
-      '/server/main.mjs',
-      '/test/server.test.js',
+      '/backend/main.mjs',
+      '/frontend/serve.mjs',
+      '/test/integration/server.test.js',
       '/harness/sample-project.json',
       '/.git/config',
       '/package.json',
@@ -367,6 +401,11 @@ test('静态服务器：只提供 src/，拒绝数据、服务端、测试与 ha
       const response = await fetch(`${base}${path}`, { redirect: 'manual' });
       assert.ok([403, 404].includes(response.status), `${path} 不应被静态服务返回`);
     }
+
+    const traversal = await fetch(`${base}/src/web/%2e%2e/backend/main.mjs`, {
+      redirect: 'manual'
+    });
+    assert.equal(traversal.status, 403);
   } finally {
     await new Promise((resolvePromise) => server.close(resolvePromise));
   }

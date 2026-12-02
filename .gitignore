@@ -1,5 +1,6 @@
 .data/
 .tmp/
 node_modules/
+test-results/
 Thumbs.db
 .DS_Store

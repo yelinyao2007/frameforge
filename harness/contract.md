@@ -190,4 +190,4 @@
 
 ## 冻结配置
 
-`experiment.freeze.json` 的 `targets[].checks` 必须与样例项目对应镜头的 checks 一致；`budget.paidVideoCalls` 与 `budget.paidApiSpendCny` 固定为 0；`registrationOrder` 覆盖每目标 A/B take 1。该一致性由 `test/harness.test.js` 校验。
+`experiment.freeze.json` 的 `targets[].checks` 必须与样例项目对应镜头的 checks 一致；`budget.paidVideoCalls` 与 `budget.paidApiSpendCny` 固定为 0；`registrationOrder` 覆盖每目标 A/B take 1。该一致性由 `test/unit/harness.test.js` 校验。

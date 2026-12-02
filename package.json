@@ -7,9 +7,13 @@
   "scripts": {
     "start": "node scripts/serve.mjs",
     "web": "node scripts/serve.mjs",
-    "api": "node server/main.mjs",
+    "api": "node backend/main.mjs",
     "dev": "node scripts/dev.mjs",
-    "test": "node --test \"test/*.test.js\"",
+    "test": "node --test \"test/unit/*.test.js\" \"test/integration/*.test.js\" \"test/regression/*.test.js\"",
+    "test:unit": "node --test \"test/unit/*.test.js\"",
+    "test:integration": "node --test \"test/integration/*.test.js\"",
+    "test:regression": "node --test \"test/regression/*.test.js\"",
+    "test:e2e": "node --test \"test/e2e/*.test.js\"",
     "score": "node scripts/score.mjs"
   },
   "engines": {

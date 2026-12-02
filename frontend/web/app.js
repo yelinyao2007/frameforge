@@ -14,8 +14,8 @@ import {
   parseProjectJson,
   serializeProject,
   SMALL_SAMPLE_NOTE
-} from '../lib/model.js';
-import { createId, nowIso } from '../lib/ids.js';
+} from '../../shared/model.js';
+import { createId, nowIso } from '../../shared/ids.js';
 import {
   addAsset,
   applyResplit,
@@ -24,14 +24,14 @@ import {
   setScriptText,
   setTargetShotIds,
   updateShot
-} from '../lib/editing.js';
+} from '../../shared/editing.js';
 import * as api from './api.js';
 import {
   compilePacket,
   formatPacketParameters,
   packetFileName,
   packetToJson
-} from '../lib/packet.js';
+} from '../../shared/packet.js';
 import {
   buildBlindQueue,
   buildScoreBundle,
@@ -41,7 +41,7 @@ import {
   reviewedAttemptsForReveal,
   reviewsToJsonl,
   submitReview
-} from '../lib/review.js';
+} from '../../shared/review.js';
 
 const OLD_STORAGE_KEY = 'frameforge.project.v1';
 const LAST_PROJECT_KEY = 'frameforge.lastProjectId';
@@ -139,6 +139,7 @@ const state = {
   saveState: 'connecting',
   saveError: null,
   saveBlocked: false,
+  pendingRetry: null,
   localSeq: 0,
   migrationAvailable: false
 };
@@ -370,6 +371,7 @@ function applyLoadedProject(payload) {
   state.saveBlocked = false;
   state.saveError = null;
   state.saveState = 'saved';
+  state.pendingRetry = null;
   state.lastSavedAt = new Date();
   state.conflict = null;
   state.editorDirty = false;
@@ -468,6 +470,7 @@ function enqueueWrite(task) {
           state.saveState = 'saved';
         }
         state.saveError = null;
+        state.pendingRetry = null;
         renderSaveStatus();
         return result;
       } catch (error) {
@@ -508,6 +511,7 @@ function persist() {
       state.apiOnline = false;
       state.apiError = error.message;
       state.ready = false;
+      state.pendingRetry = () => persist();
       renderSaveStatus();
     }
     if (error?.code === 'revision_conflict') {
@@ -532,6 +536,7 @@ async function reloadFromServer(message = '已重新加载服务端最新项目�
   state.saveBlocked = false;
   state.saveState = 'saved';
   state.saveError = null;
+  state.pendingRetry = null;
   state.lastSavedAt = new Date();
   state.scriptDirty = false;
   state.pendingResplit = null;
@@ -574,8 +579,40 @@ function promptReloadAfterConflict(error) {
     });
 }
 
+async function reconnectForRetry() {
+  await api.health();
+  state.apiOnline = true;
+  state.apiError = null;
+  state.ready = true;
+  state.saveState = state.pendingRetry ? 'error' : 'saved';
+  state.saveError = state.pendingRetry ? '已重新连接，正在重试上次保存。' : null;
+  renderSaveStatus();
+}
+
 async function handleSaveRetry() {
   if (!state.apiOnline) {
+    try {
+      await reconnectForRetry();
+    } catch (error) {
+      state.apiOnline = false;
+      state.ready = false;
+      state.apiError = error?.message || String(error);
+      state.saveState = 'error';
+      state.saveError = state.apiError;
+      renderSaveStatus();
+      toast(`仍无法连接本地 API：${formatApiError(error)}`, 'error', 6000);
+      return;
+    }
+    const retry = state.pendingRetry;
+    if (retry) {
+      state.pendingRetry = null;
+      try {
+        await retry();
+      } catch {
+        // 具体错误已由保存状态与 toast 展示；失败时 pendingRetry 会重新登记。
+      }
+      return;
+    }
     await bootstrap();
     return;
   }
@@ -1419,8 +1456,9 @@ function showApiShotConflict(error, shotId) {
   renderSaveStatus();
 }
 
-function handleShotWriteFailure(error, shotId) {
+function handleShotWriteFailure(error, shotId, retry) {
   if (reportApiOffline(error)) {
+    state.pendingRetry = retry || (() => handleSaveShot());
     toast(`API 未连接：${error.message}`, 'error', 6500);
     return;
   }
@@ -1494,7 +1532,7 @@ async function handleSaveShot() {
     renderAll();
     toast(`镜头已保存到本地 API，revision r${response.shot.revision}。`, 'success');
   } catch (error) {
-    handleShotWriteFailure(error, shot.id);
+    handleShotWriteFailure(error, shot.id, () => handleSaveShot());
   }
 }
 
@@ -1516,7 +1554,7 @@ async function doForceSave() {
     renderAll();
     toast(`已按最新 revision 覆盖保存为 r${response.shot.revision}。`, 'success');
   } catch (error) {
-    handleShotWriteFailure(error, shot.id);
+    handleShotWriteFailure(error, shot.id, () => doForceSave());
   }
 }
 
@@ -1590,7 +1628,7 @@ async function doReroll() {
       5200
     );
   } catch (error) {
-    handleShotWriteFailure(error, shot.id);
+    handleShotWriteFailure(error, shot.id, () => doReroll());
   }
 }
 

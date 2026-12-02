@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { splitScript } from '../src/lib/split.js';
-import { NOW, SAMPLE_SCRIPT } from './fixtures.js';
+import { splitScript } from '../../shared/split.js';
+import { NOW, SAMPLE_SCRIPT } from '../fixtures.js';
 
 test('空剧本：不生成镜头，返回明确提示', () => {
   for (const input of ['', '   \n\t  ']) {

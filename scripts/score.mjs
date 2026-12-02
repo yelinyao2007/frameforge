@@ -17,7 +17,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ProjectValidationError, normalizeProject, SMALL_SAMPLE_NOTE } from '../src/lib/model.js';
+import { ProjectValidationError, normalizeProject, SMALL_SAMPLE_NOTE } from '../shared/model.js';
 
 const ARMS = ['A', 'B'];
 const ARM_LABELS = {

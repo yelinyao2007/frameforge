@@ -6,10 +6,10 @@ import {
   normalizeProject,
   parseProjectJson,
   serializeProject
-} from '../src/lib/model.js';
-import { addAsset, updateShot } from '../src/lib/editing.js';
-import { registerAttempt, submitReview } from '../src/lib/review.js';
-import { LATER, buildSampleProject } from './fixtures.js';
+} from '../../shared/model.js';
+import { addAsset, updateShot } from '../../shared/editing.js';
+import { registerAttempt, submitReview } from '../../shared/review.js';
+import { LATER, buildSampleProject } from '../fixtures.js';
 
 function buildRichProject() {
   let project = buildSampleProject();

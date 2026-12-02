@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseProjectJson } from '../src/lib/model.js';
-import { interpretInput, scoreData } from '../scripts/score.mjs';
+import { parseProjectJson } from '../../shared/model.js';
+import { interpretInput, scoreData } from '../../scripts/score.mjs';
 
 function readJson(relativePath) {
   return JSON.parse(readFileSync(relativePath, 'utf8'));

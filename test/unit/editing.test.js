@@ -7,9 +7,9 @@ import {
   rerollShot,
   setScriptText,
   updateShot
-} from '../src/lib/editing.js';
-import { FIELD_KEYS } from '../src/lib/model.js';
-import { LATER, buildSampleProject } from './fixtures.js';
+} from '../../shared/editing.js';
+import { FIELD_KEYS } from '../../shared/model.js';
+import { LATER, buildSampleProject } from '../fixtures.js';
 
 test('编辑保存：revision+1、写入 history、旧版本字段保留', () => {
   const project = buildSampleProject();

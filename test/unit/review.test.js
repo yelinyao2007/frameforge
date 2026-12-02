@@ -9,8 +9,8 @@ import {
   reviewsToJsonl,
   seededShuffle,
   submitReview
-} from '../src/lib/review.js';
-import { EXPECTED_SCORE, LATER, buildSampleProject, buildScoreFixture } from './fixtures.js';
+} from '../../shared/review.js';
+import { EXPECTED_SCORE, LATER, buildSampleProject, buildScoreFixture } from '../fixtures.js';
 
 test('登记 B 组样例：自动生成 packet 快照与 prompt 输入', () => {
   const project = buildSampleProject();

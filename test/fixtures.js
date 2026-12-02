@@ -1,5 +1,5 @@
-import { createProject } from '../src/lib/model.js';
-import { splitScript } from '../src/lib/split.js';
+import { createProject } from '../shared/model.js';
+import { splitScript } from '../shared/split.js';
 
 export const NOW = '2026-12-01T00:00:00.000Z';
 export const LATER = '2026-12-02T08:30:00.000Z';

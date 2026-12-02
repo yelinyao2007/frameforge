@@ -1,21 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { interpretInput, scoreData } from '../scripts/score.mjs';
-import { ProjectValidationError, serializeProject } from '../src/lib/model.js';
+import { interpretInput, scoreData } from '../../scripts/score.mjs';
+import { ProjectValidationError, serializeProject } from '../../shared/model.js';
 import {
   buildScoreBundle,
   computeMetrics,
   registerAttempt,
   reviewsToJsonl,
   submitReview
-} from '../src/lib/review.js';
+} from '../../shared/review.js';
 import {
   EXPECTED_SCORE,
   LATER,
   buildSampleProject,
   buildScoreFixture
-} from './fixtures.js';
+} from '../fixtures.js';
 
 function assertExpected(metrics) {
   assert.equal(metrics.byArm.A.firstTake.hits, EXPECTED_SCORE.a.firstTake.hits);

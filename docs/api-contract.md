@@ -253,6 +253,6 @@
 
 - `GET` 无副作用；`POST /split` 携带项目 revision，同一 revision 重复提交的第二次会因 revision 不匹配返回 409，不会双重写入。
 - 单镜保存 / 重抽是单事务；校验、冲突或重抽失败时不写文件。
-- 文件写入使用临时文件 + `rename`；见 `server/store.mjs`。
+- 文件写入使用临时文件 + `rename`；见 `backend/store.mjs`。
 - 导入 id 冲突默认新建，不静默覆盖。
 - 所有成功写入都会提升服务端项目 revision。

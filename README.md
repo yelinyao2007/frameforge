@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-要求 Node.js >= 20，无需安装依赖。
+应用运行要求 Node.js >= 20，无需安装运行依赖。真实浏览器 E2E 使用 Node 内置 `WebSocket`（Node 22+）与本机 Chrome / Chromium，可用 `CHROME_PATH` 指向浏览器可执行文件。
 
 ### 一个命令启动两个进程
 
@@ -41,15 +41,20 @@ npm run web   # 终端 B：静态前端（npm start 等价）
 
 ```text
 浏览器 127.0.0.1:4173
+    │ /src/web/ → frontend/web/
+    │ /shared/  → shared/
+    ▼
+frontend/serve.mjs（静态前端，零依赖）
     │ fetch JSON
     ▼
-API 127.0.0.1:8787
-    ├── src/lib/*   共享领域层（无 DOM）
+backend/main.mjs（API 127.0.0.1:8787）
+    ├── shared/*   纯领域层（无 DOM、无 Node API）
     └── .data/projects/<id>.json
 ```
 
 - 浏览器只通过真实 HTTP API 读写项目；项目正文不写 localStorage。
-- 静态服务器只提供 `src/`，不代理 `/api`，不提供 `.data`、`server`、`test`、`harness`、`.git`。
+- 静态服务器只提供 `frontend/web/` 与 `shared/` 白名单；`/src/lib/` 保留旧路径兼容；不代理 `/api`，不提供 `.data`、`backend`、`test`、`harness`、`.git`。
+- `scripts/serve.mjs` 是静态服务器的薄兼容入口，`node scripts/serve.mjs` 仍可直接启动。
 - API 是校验、命令执行、revision 与评分口径的权威；页面只做预览与交互。
 - 本地演示无鉴权，只绑定 `127.0.0.1`；CORS 默认仅允许 `127.0.0.1:4173` 与 `localhost:4173`。
 
@@ -78,19 +83,25 @@ API 127.0.0.1:8787
 
 ## 验收路径
 
-1. `npm test`：数据层、评分、harness、API 与静态边界共 52 项测试。
-2. 启动 API 与页面，确认顶部显示本地 API 地址和服务端 revision。
-3. 粘贴剧本 → 整本拆镜 → 修改并锁定字段 → 保存。
-4. 停止 API、再启动同一数据目录，刷新页面；项目和锁定字段恢复。
-5. 导入 `harness/sample-project.json`，按 `harness/experiment.freeze.json` 检查 3 个目标镜头。
-6. 按 `harness/README.md` 登记 A/B、盲评、导出。
-7. 用独立脚本复算：
+自动测试：
+
+1. `npm test`：`test/unit/`、`test/integration/`、`test/regression/` 共 52 项测试。
+2. `npm run test:e2e`：真实 Chrome 下 3 项端到端验收（保存后刷新持久化、双标签旧 revision 冲突、API 离线失败与恢复重试），截图写入 `test-results/`。
+
+手工验收：
+
+1. 启动 API 与页面，确认顶部显示本地 API 地址和服务端 revision。
+2. 粘贴剧本 → 整本拆镜 → 修改并锁定字段 → 保存。
+3. 停止 API、再启动同一数据目录，刷新页面；项目和锁定字段恢复。
+4. 导入 `harness/sample-project.json`，按 `harness/experiment.freeze.json` 检查 3 个目标镜头。
+5. 按 `harness/README.md` 登记 A/B、盲评、导出。
+6. 用独立脚本复算：
 
    ```bash
    node scripts/score.mjs frameforge-score-<项目名>-<后缀>.json
    ```
 
-8. 对照 `harness/scoring-example.md` 的期望值，确认公式口径。
+7. 对照 `harness/scoring-example.md` 的期望值，确认公式口径。
 
 详细实验协议见 `docs/harness.md`；本轮实际测试 / 浏览器验证 / 提交记录见 `docs/qoder-development-log.md`。
 
@@ -98,28 +109,34 @@ API 127.0.0.1:8787
 
 ```text
 .
-├── src/
-│   ├── lib/            共享核心（无 DOM、无外部依赖）
-│   │   ├── model.js    数据契约、严格校验、JSON
-│   │   ├── split.js    确定性拆镜与字段推导
-│   │   ├── editing.js  保存 / 冲突 / 锁 / 重抽 / 重拆
-│   │   ├── packet.js   manual-text packet
-│   │   ├── review.js   样片、盲评、指标、导出
-│   │   └── ids.js
+├── frontend/
+│   ├── serve.mjs       零依赖静态服务器（/src/web/、/shared/、旧 /src/lib/）
 │   └── web/            单页中文应用
 │       ├── index.html
 │       ├── styles.css
 │       ├── app.js
 │       ├── api.js      浏览器唯一 API 入口
 │       └── favicon.svg
-├── server/
+├── backend/
 │   ├── main.mjs        本地 HTTP API（零依赖）
 │   └── store.mjs       文件持久化与项目级串行写
+├── shared/             共享核心（无 DOM、无外部依赖）
+│   ├── model.js        数据契约、严格校验、JSON
+│   ├── split.js        确定性拆镜与字段推导
+│   ├── editing.js      保存 / 冲突 / 锁 / 重抽 / 重拆
+│   ├── packet.js       manual-text packet
+│   ├── review.js       样片、盲评、指标、导出
+│   └── ids.js
 ├── scripts/
-│   ├── serve.mjs       零依赖静态服务器（只服务 src/）
+│   ├── serve.mjs       静态服务器薄兼容入口（node scripts/serve.mjs）
 │   ├── dev.mjs         零依赖双进程启动器
 │   └── score.mjs       独立评分脚本
-├── test/               node --test
+├── test/
+│   ├── fixtures.js
+│   ├── unit/           纯领域层
+│   ├── integration/    API、静态服务与 URL 兼容
+│   ├── regression/     往返、重拆、评分脚本
+│   └── e2e/            真实 Chrome + CDP，无 Playwright
 ├── harness/            冻结实验、样例项目、模板、评分示例
 ├── docs/
 │   ├── architecture.md
@@ -128,7 +145,9 @@ API 127.0.0.1:8787
 │   ├── harness.md
 │   ├── model-input-notes.md
 │   └── qoder-development-log.md
+├── .github/workflows/ci.yml
 ├── package.json
+├── package-lock.json
 └── README.md
 ```
 
@@ -138,12 +157,16 @@ API 127.0.0.1:8787
 npm run dev                            # 同时启动 API + 静态前端
 npm run api                            # 只启动 API
 npm run web                            # 只启动静态前端
-npm test                               # node --test "test/*.test.js"
+npm test                               # unit + integration + regression（无浏览器）
+npm run test:unit                      # 纯领域层
+npm run test:integration               # API、静态服务与 URL 兼容
+npm run test:regression                # 往返、重拆、评分脚本
+npm run test:e2e                       # 真实 Chrome；可用 CHROME_PATH 覆盖
 node scripts/score.mjs <文件>          # 独立评分，支持评分数据包 / 项目 JSON / JSONL
 node scripts/score.mjs <文件> --json   # JSON 输出
 ```
 
-`score.mjs` 刻意不 import 页面的评分实现，用独立代码复算同一公式。
+`score.mjs` 刻意不 import 页面的评分实现，用独立代码复算同一公式。CI 在 `.github/workflows/ci.yml` 中依次运行四组测试；E2E 失败时上传 `test-results/` 截图、DOM / 日志与服务日志。
 
 ## 数据与隐私
 
@@ -166,6 +189,7 @@ node scripts/score.mjs <文件> --json   # JSON 输出
 - 盲评由人工完成，没有自动视频质量评分；不包含统计显著性检验。
 - 已有镜头时，未应用的剧本修改只在本页内存中，刷新会丢失；需先预览并应用重拆才会写入 API。
 - 本地演示无鉴权、无数据库；单进程文件锁不覆盖多个 API 进程同时写同一目录。
+- E2E 需要本机 Chrome / Chromium（或 CI 安装），不计入无浏览器的 `npm test`；找不到浏览器时会明确报错而不是跳过。
 - 本轮没有真实付费跑批，因此仓库内没有真实视频样片；可用 `sample.kind = none` 完成输入侧与流程验收。
 
 ## 文档

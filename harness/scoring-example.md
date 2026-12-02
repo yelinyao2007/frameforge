@@ -36,4 +36,4 @@ node scripts/score.mjs harness/scoring-example.json
 node scripts/score.mjs harness/scoring-example.json --json
 ```
 
-JSON 中的 `metrics.byArm.A.firstTake`、`metrics.byArm.B.firstTake` 与手工期望值一致；测试 `test/score-script.test.js` 也会对同一样例做交叉校验。
+JSON 中的 `metrics.byArm.A.firstTake`、`metrics.byArm.B.firstTake` 与手工期望值一致；测试 `test/regression/score-script.test.js` 也会对同一样例做交叉校验。

@@ -52,5 +52,5 @@ process.on('SIGINT', () => shutdown(0, '\n[dev] 收到 Ctrl+C，正在停止两�
 process.on('SIGTERM', () => shutdown(0, '[dev] 收到终止信号，正在停止两个进程。'));
 
 console.log('[dev] 启动本地 API 与静态前端；Ctrl+C 同时停止。');
-launch('API', 'server/main.mjs');
-launch('静态前端', 'scripts/serve.mjs');
+launch('API', 'backend/main.mjs');
+launch('静态前端', 'frontend/serve.mjs');

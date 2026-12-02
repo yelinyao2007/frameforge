@@ -7,8 +7,8 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { clone, normalizeProject } from '../src/lib/model.js';
-import { nowIso } from '../src/lib/ids.js';
+import { clone, normalizeProject } from '../shared/model.js';
+import { nowIso } from '../shared/ids.js';
 
 const FILE_KIND = 'frameforge-project-file';
 const FILE_SCHEMA_VERSION = 1;

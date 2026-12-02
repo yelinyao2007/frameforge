@@ -14,21 +14,23 @@
 ## 2. 架构
 
 ```text
-浏览器（src/web）
+浏览器（frontend/web）
   index.html + styles.css + app.js + api.js
+        │  /src/web/、/shared/ 由静态服务映射
         │  fetch JSON
         ▼
-server/main.mjs  (API，默认 127.0.0.1:8787)
-  ├── 共享核心（src/lib，纯 ESM，无 DOM）
+backend/main.mjs  (API，默认 127.0.0.1:8787)
+  ├── 共享核心（shared，纯 ESM，无 DOM）
   │     model / split / editing / packet / review / ids
-  └── server/store.mjs
+  └── backend/store.mjs
         └── .data/projects/<id>.json（唯一持久化权威）
 
-scripts/serve.mjs  (静态前端，默认 127.0.0.1:4173)
-  └── 只提供 src/；不代理 /api
+frontend/serve.mjs  (静态前端，默认 127.0.0.1:4173)
+  └── 只提供 frontend/web/ 与 shared/；/src/lib/ 旧路径兼容；不代理 /api
 
+scripts/serve.mjs   静态服务器薄兼容入口
 scripts/score.mjs   独立评分脚本（不依赖页面评分实现）
-test/*.test.js      node --test
+test/{unit,integration,regression,e2e}/  node --test
 ```
 
 浏览器不再把项目正文写入 localStorage。页面只保存最近项目 id，并保留旧 `frameforge.project.v1` 的读取入口用于显式迁移。
@@ -37,12 +39,12 @@ test/*.test.js      node --test
 
 | 模块 | 责任 |
 | --- | --- |
-| `src/lib/model.js` | schema 常量、字段定义、默认 checks、创建 / 归一化 / 校验、JSON 解析与序列化 |
-| `src/lib/split.js` | 确定性拆镜、原文偏移、字段推导、标题生成 |
-| `src/lib/editing.js` | 保存、revision 冲突、锁定、重抽、整本重拆预览 / 应用、目标镜头、资产、删除样例 |
-| `src/lib/packet.js` | `manual-text` profile 的 packet 编译、警告、引用资产过滤、文件名 |
-| `src/lib/review.js` | 样片登记、盲评队列、提交盲评、指标、评分数据包 / JSONL、揭晓数据 |
-| `src/lib/ids.js` | 随机 ID、短 ID、ISO 时间 |
+| `shared/model.js` | schema 常量、字段定义、默认 checks、创建 / 归一化 / 校验、JSON 解析与序列化 |
+| `shared/split.js` | 确定性拆镜、原文偏移、字段推导、标题生成 |
+| `shared/editing.js` | 保存、revision 冲突、锁定、重抽、整本重拆预览 / 应用、目标镜头、资产、删除样例 |
+| `shared/packet.js` | `manual-text` profile 的 packet 编译、警告、引用资产过滤、文件名 |
+| `shared/review.js` | 样片登记、盲评队列、提交盲评、指标、评分数据包 / JSONL、揭晓数据 |
+| `shared/ids.js` | 随机 ID、短 ID、ISO 时间 |
 
 所有领域修改操作返回新对象，不原地修改传入项目；API、页面、测试与独立评分脚本共用同一数据契约。进程边界、revision 与失败策略详见 `docs/architecture.md`，接口详见 `docs/api-contract.md`。
 
@@ -274,7 +276,7 @@ splitScript(scriptText, { now })
 
 ## 10. Web 层
 
-- 无框架，单模块 `src/web/app.js`；集中 `state`，`renderAll` + 局部 render。
+- 无框架，单模块 `frontend/web/app.js`；集中 `state`，`renderAll` + 局部 render。
 - 三块视图：
   1. 剧本与拆镜：原文、样例、整本拆镜、重拆预览、镜头摘要。
   2. 镜头工作台：搜索、列表、字段表单、锁、checks、资产、历史、冲突框、重抽、packet。
@@ -282,12 +284,12 @@ splitScript(scriptText, { now })
 - 所有用户内容经 `esc()` 转义；外部样片 URL 仅允许 `http/https`，用 `noopener noreferrer` 打开；盲评期 URL 不写入可见文本或 `href`。
 - 状态提示：顶部显示本地 API 地址、服务端 revision、保存 / 保存冲突 / API 未连接状态；另用 toast 提示冲突、校验与 packet 警告。
 - 事件使用 `data-action` 委托；表单提交阻止默认行为并调用核心库或 API。
-- 页面唯一的网络入口是 `src/web/api.js`；所有项目读写都经本地 API。复制使用 Clipboard API 或兜底 `execCommand`；下载使用 Blob URL。
+- 页面唯一的网络入口是 `frontend/web/api.js`；所有项目读写都经本地 API。复制使用 Clipboard API 或兜底 `execCommand`；下载使用 Blob URL。
 - API 未连接时提供“重试连接”；旧 localStorage 项目通过“迁移本机旧项目”显式导入。
 
 ## 11. 测试
 
-- `node --test` 52 项，覆盖：
+- `npm test`（unit + integration + regression）52 项，覆盖：
   - 拆镜：空输入、场标题、偏移一致性、重复文本、长动作、对白主体、确定性；
   - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认、盲评后 checks 锁定；
   - packet：完整性、资产过滤、警告、rulesRevision；
@@ -296,8 +298,12 @@ splitScript(scriptText, { now })
   - 独立脚本：手工期望、bundle、meta JSONL、旧格式 JSONL、项目 JSON 四路口径一致性、JSONL 引用与坏行报错；
   - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值、模板 meta 行；
   - API / 存储：临时目录与随机端口上的健康检查、创建、拆镜、镜头编辑 / 锁定、GET / 列表一致、关闭重启恢复、项目与镜头 revision 冲突、导入 id 冲突、评分一致、错误码 / 405 / 非法 JSON / CORS；
-  - 静态边界：只提供 `src/`，拒绝 `.data`、`server`、`test`、`harness`、`.git`、`package.json` 与 `/api`。
-- 浏览器烟测分两阶段：历史轮次用本地 headless Chrome 验证完整交互；本轮纵切在 in-app Browser 验证页面启动、API 在线状态、拆镜结果渲染与 API 重启后的 GET 恢复。当前会话的 in-app Browser 指针视口不可用，镜头编辑 / 锁定是在浏览器上下文通过 API 写入后刷新核对，详见 `docs/qoder-development-log.md`。
+  - 静态边界：`/src/web/`、`/shared/` 映射与 `/src/lib/` 旧路径兼容；拒绝 `.data`、`backend`、`test`、`harness`、`.git`、`package.json` 与 `/api`。
+- `npm run test:e2e` 3 项，使用系统 Chrome/Chromium + CDP（不引入 Playwright/Puppeteer）：
+  - 载入样例 → 拆镜 → 锁定 subject、设置 framing 近景 → 保存 → 刷新后断言锁与景别保留；
+  - 双标签：A 保存后 B 用旧 revision 保存，出现明确冲突状态，服务端保留 A 的值且版本不推进；
+  - 页面已加载后关闭 API，保存显示“API 未连接”；同一端口/数据目录恢复后点击重试成功写入。
+- E2E 失败时把截图、DOM、页面日志写入 `test-results/`；CI 在失败时上传。
 
 ## 12. 关键取舍
 
@@ -305,7 +311,7 @@ splitScript(scriptText, { now })
 | --- | --- |
 | 零依赖 + 原生 ESM | 启动简单、可审计；避免供应链与构建复杂度 |
 | 前后端分进程 | 浏览器只经真实 HTTP API 读写；服务端权威校验与文件持久化，刷新 / 重启可恢复 |
-| 静态服务器只服务 `src/` | 把页面入口与数据 / 服务端 / 测试文件隔离，避免误暴露 |
+| 静态服务器只服务 `frontend/web/` 与 `shared/` | 把页面入口与数据 / 服务端 / 测试文件隔离，避免误暴露 |
 | 共享核心库 | 页面、API、测试、评分工具使用同一数据契约，减少口径漂移 |
 | 确定性启发式拆镜 | 可复现、可预览、无模型成本；不追求语义完美 |
 | 显式 revision + 冲突 | 多标签页 / 重启 / 导入后不静默覆盖用户编辑 |
@@ -325,5 +331,5 @@ splitScript(scriptText, { now })
 - 单进程文件锁只覆盖当前 API 进程；同一 `.data` 目录不应同时被多个 API 进程写入。
 - 文件写入使用 rename 原子替换，但未实现 fsync；极端断电场景仍可能丢失最后一次成功响应前的写入。
 - 已有镜头时，未应用的剧本修改只在本页内存中，刷新会丢失；页面会明确提示并通过重拆流程写入。
-- 浏览器完整交互烟测依赖本机 Chrome / in-app Browser 视口与临时脚本，不作为 `npm test` 的一部分。
+- 真实浏览器 E2E 依赖本机 Chrome / Chromium，由 `npm run test:e2e` 单独运行，不计入无浏览器的 `npm test`；找不到浏览器时明确报错。
 - 不包含真实付费跑批，因此仓库内没有真实视频样片；可用 `sample.kind = none` 完成输入侧对照与流程验收。
