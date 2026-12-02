@@ -21,7 +21,6 @@ jobs:
       CI: 'true'
       API_PORT: '18787'
       PORT: '14173'
-      FRAMEFORGE_DATA_DIR: ${{ runner.temp }}/frameforge-ci-data
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -60,6 +59,9 @@ jobs:
           fi
           echo "CHROME_PATH=$CHROME_PATH"
           "$CHROME_PATH" --version
+
+      - name: Set temporary data directory
+        run: echo "FRAMEFORGE_DATA_DIR=$RUNNER_TEMP/frameforge-ci-data" >> "$GITHUB_ENV"
 
       - name: Start API and static frontend
         run: |
