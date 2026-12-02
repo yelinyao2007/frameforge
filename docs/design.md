@@ -191,16 +191,21 @@ splitScript(scriptText, { now })
 `previewResplit`：
 
 - 用最新 `scriptText` 重新拆镜；
-- 对旧镜头与新草稿按 source 区间重叠长度做一对一匹配；
-- 输出 `keep / add / remove` 项、计数、是否需确认；
-- 标记保留项是否更换了原文位置、移除项是否含用户编辑。
+- 对旧镜头与新草稿做内容优先的一对一匹配：先配对所有原文精确项，再配对相似度不低于 0.72 的高度相似项；数字区间只用于同一文本的消歧，不能单独构成匹配；
+- 重复文本按 source 区间距离、再按旧镜头 / 新草稿出现顺序稳定消歧；
+- 输出 `keep / add / remove` 项、计数（含 `removedAttempts / removedReviews`）、是否需确认与稳定预览 token；
+- 标记保留项是否更换了原文位置、移除项是否含用户编辑、每项将连带删除的样例 / 盲评数量；
+- token 覆盖 `scriptText`、rules、镜头 id / revision / source / 字段 / 锁定 / 引用、attempts 与 reviews 的引用关系。
 
 `applyResplit`：
 
-- 有移除且未传 `confirmRemove` 时拒绝；
-- 匹配项保留 id、字段、锁定、checks、历史，仅更新 source / sceneLabel；source 变化才 revision +1 + history；
+- 必须携带 `expectedPreviewToken`；未携带返回 `missing-preview-token`，与当前项目不匹配返回 `stale-preview` 并附最新预览，均不写入；
+- token 校验通过后，有移除且未传 `confirmRemove` 时返回 `needs-confirmation`；
+- 匹配项保留 id、字段、锁定、checks、历史、参考引用，仅更新 source / sceneLabel；source 变化才 revision +1 + history；
 - 新增项使用新 ID；移除项从目标清单中过滤，必要时提升 rules revision；
-- 页面必须先显示预览，再允许应用，避免静默丢失编辑。
+- 移除镜头时同时删除其 attempts，并删除这些 attempts 对应的 reviews；
+- 结果再次经过 `normalizeProject` 校验，返回已规范化项目；预览与应用复用同一构建逻辑，并以 token 确认输入一致，避免应用时静默重算出不同结构；
+- 页面在预览 / 应用前冲刷剧本 debounce，持有当前 token；项目或剧本变化会清除待应用预览并提示重新预览；应用期间禁用按钮防止重入。
 
 ## 7. Packet 编译与参考资产
 

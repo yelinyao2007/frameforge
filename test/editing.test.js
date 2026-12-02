@@ -124,13 +124,16 @@ test('整本重拆：预览给出保留/新增/移除，未确认时拒绝移除
 
   const appendedScript = `${project.scriptText}\n\n第三场 清晨·车站\n\n远处传来第一班列车的刹车声。`;
   const withNewScene = setScriptText(saved.project, appendedScript, { now: LATER }).project;
-  const preview = previewResplit(withNewScene, { now: LATER });
-  assert.equal(preview.ok, true);
-  assert.equal(preview.preview.counts.add, 1);
-  assert.equal(preview.preview.counts.remove, 0);
-  assert.equal(preview.preview.requiresConfirmation, false);
+  const appendPreview = previewResplit(withNewScene, { now: LATER });
+  assert.equal(appendPreview.ok, true);
+  assert.equal(appendPreview.preview.counts.add, 1);
+  assert.equal(appendPreview.preview.counts.remove, 0);
+  assert.equal(appendPreview.preview.requiresConfirmation, false);
 
-  const applied = applyResplit(withNewScene, { now: LATER });
+  const applied = applyResplit(withNewScene, {
+    now: LATER,
+    expectedPreviewToken: appendPreview.token
+  });
   assert.equal(applied.ok, true);
   assert.equal(applied.report.added, 1);
   assert.equal(applied.report.removed, 0);
@@ -142,12 +145,20 @@ test('整本重拆：预览给出保留/新增/移除，未确认时拒绝移除
   const replaced = setScriptText(applied.project, '第一场 深夜\n\n完全不同的内容。', {
     now: LATER
   }).project;
-  const requiresConfirmation = applyResplit(replaced, { now: LATER });
+  const replacedPreview = previewResplit(replaced, { now: LATER });
+  const requiresConfirmation = applyResplit(replaced, {
+    now: LATER,
+    expectedPreviewToken: replacedPreview.token
+  });
   assert.equal(requiresConfirmation.ok, false);
   assert.equal(requiresConfirmation.code, 'needs-confirmation');
   assert.ok(requiresConfirmation.preview.counts.remove > 0);
 
-  const confirmed = applyResplit(replaced, { now: LATER, confirmRemove: true });
+  const confirmed = applyResplit(replaced, {
+    now: LATER,
+    confirmRemove: true,
+    expectedPreviewToken: replacedPreview.token
+  });
   assert.equal(confirmed.ok, true);
   assert.equal(confirmed.project.shots.length, 1);
   assert.ok(confirmed.project.shots[0].source.quote.includes('完全不同的内容'));

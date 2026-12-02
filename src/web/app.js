@@ -137,6 +137,8 @@ const state = {
   scriptDirty: false,
   splitWarnings: [],
   pendingResplit: null,
+  resplitBusy: false,
+  resplitStale: false,
   conflict: null,
   blindSession: false,
   blindQueue: [],
@@ -336,19 +338,39 @@ function renderSaveStatus() {
   }
 }
 
-function flushScript() {
+function invalidateResplitPreview({ notify = true } = {}) {
+  if (!state.pendingResplit) {
+    return false;
+  }
+  state.pendingResplit = null;
+  state.resplitStale = true;
+  if (dom.resplitPreview) {
+    dom.resplitPreview.hidden = true;
+    dom.resplitPreview.innerHTML = '';
+  }
+  if (notify) {
+    toast('项目已变化，原重拆预览已失效，请重新预览后再应用。', 'info', 4600);
+  }
+  return true;
+}
+
+function flushScript({ silentResplitInvalidation = false } = {}) {
   if (scriptSaveTimer) {
     clearTimeout(scriptSaveTimer);
     scriptSaveTimer = null;
   }
   const value = dom.scriptInput.value;
-  if (value !== state.project.scriptText) {
-    const result = setScriptText(state.project, value, { now: nowIso() });
-    if (result.ok) {
-      state.project = result.project;
-      persist();
-    }
+  if (value === state.project.scriptText) {
+    return false;
   }
+  const result = setScriptText(state.project, value, { now: nowIso() });
+  if (!result.ok) {
+    return false;
+  }
+  state.project = result.project;
+  invalidateResplitPreview({ notify: !silentResplitInvalidation });
+  persist();
+  return true;
 }
 
 /* ---------------- 顶部与导航 ---------------- */
@@ -406,15 +428,24 @@ function renderScriptView() {
     dom.scriptInput.value = state.project.scriptText;
   }
   dom.scriptCount.textContent = `${dom.scriptInput.value.length} 字`;
-  dom.scriptHint.textContent = state.scriptDirty
-    ? '剧本有未拆镜修改，建议重新预览拆镜。'
-    : state.project.shots.length > 0
-      ? '可随时整本重拆；重拆会先给出预览，不会静默丢弃编辑。'
-      : '支持场标题、空行段落与句末标点；复制粘贴即可开始。';
+  dom.scriptHint.textContent = state.resplitStale
+    ? state.scriptDirty
+      ? '剧本有未拆镜修改，且原重拆预览已失效；请重新预览拆镜。'
+      : '项目已变化，原重拆预览已失效；请点击「重新拆镜（先预览）」重新预览。'
+    : state.scriptDirty
+      ? '剧本有未拆镜修改，建议重新预览拆镜。'
+      : state.project.shots.length > 0
+        ? '可随时整本重拆；重拆会先给出预览，不会静默丢弃编辑。'
+        : '支持场标题、空行段落与句末标点；复制粘贴即可开始。';
 
   const splitButton = document.querySelector('#btn-split');
   if (splitButton) {
-    splitButton.textContent = state.project.shots.length > 0 ? '重新拆镜（先预览）' : '整本拆镜';
+    splitButton.disabled = state.resplitBusy;
+    splitButton.textContent = state.resplitBusy
+      ? '处理中…'
+      : state.project.shots.length > 0
+        ? '重新拆镜（先预览）'
+        : '整本拆镜';
   }
 
   dom.shotCountChip.textContent = `${state.project.shots.length} 镜`;
@@ -507,105 +538,191 @@ function renderResplitPreview() {
     .map((item) => {
       const label = kindLabel[item.kind] || item.kind;
       let extra = '';
-      if (item.kind === 'remove' && item.edited) {
-        extra = '（含既有编辑）';
-      } else if (item.kind === 'keep' && item.sourceChanged) {
+      if (item.kind === 'remove') {
+        const details = [];
+        if (item.edited) {
+          details.push('含既有编辑');
+        }
+        if (item.attemptCount > 0) {
+          details.push(`${item.attemptCount} 条样例`);
+        }
+        if (item.reviewCount > 0) {
+          details.push(`${item.reviewCount} 条盲评`);
+        }
+        extra = details.length > 0 ? `（${details.join(' · ')}）` : '';
+      } else if (item.sourceChanged) {
         extra = '（原文位置已更新）';
       }
       const title = item.title || item.previousTitle || item.existingId || '';
       return `<div class="resplit-item resplit-item-${item.kind}">
         <span class="resplit-tag">${label}</span>
-        <span>${esc(title)}${extra}</span>
+        <span>${esc(title)}${esc(extra)}</span>
       </div>`;
     })
     .join('');
+  const removedAttempts = preview.counts.removedAttempts ?? 0;
+  const removedReviews = preview.counts.removedReviews ?? 0;
   const warning = preview.requiresConfirmation
-    ? `<div class="warning-item error">有 ${preview.counts.remove} 个镜头无法匹配到新结构，应用后将被移除。请确认这些内容可以放弃，或先返回调整剧本。</div>`
+    ? `<div class="warning-item error">有 ${preview.counts.remove} 个镜头无法匹配到新结构，应用后将被移除；其 ${removedAttempts} 条样片和 ${removedReviews} 条盲评记录也会一并删除。请确认这些内容可以放弃，或先返回调整剧本。</div>`
     : '';
+  const busyAttr = state.resplitBusy ? 'disabled' : '';
+  const applyLabel = state.resplitBusy
+    ? '应用中…'
+    : preview.requiresConfirmation
+      ? '确认移除并应用重拆'
+      : '应用重拆';
   dom.resplitPreview.hidden = false;
+  dom.resplitPreview.dataset.previewToken = preview.token || '';
   dom.resplitPreview.innerHTML = `
     <h3>重拆预览</h3>
     <div class="resplit-counts">
       <span>保留 <b>${preview.counts.keep}</b></span>
       <span>新增 <b>${preview.counts.add}</b></span>
       <span>移除 <b>${preview.counts.remove}</b></span>
+      <span>连带样例 <b>${removedAttempts}</b></span>
+      <span>连带盲评 <b>${removedReviews}</b></span>
     </div>
     ${warning}
     <div class="resplit-items">${items || '<span class="hint">没有结构变化。</span>'}</div>
     <div class="resplit-actions">
-      <button class="btn primary small" type="button" data-action="apply-resplit">
-        ${preview.requiresConfirmation ? '确认移除并应用重拆' : '应用重拆'}
+      <button class="btn primary small" type="button" data-action="apply-resplit" ${busyAttr}>
+        ${applyLabel}
       </button>
-      <button class="btn ghost small" type="button" data-action="cancel-resplit">取消</button>
+      <button class="btn ghost small" type="button" data-action="cancel-resplit" ${busyAttr}>取消</button>
     </div>`;
 }
 
 async function doSplit() {
-  flushScript();
-  const script = dom.scriptInput.value;
-  if (!script.trim()) {
-    toast('剧本为空，无法拆镜。', 'error');
+  if (state.resplitBusy) {
     return;
   }
-  if (state.project.shots.length === 0) {
-    const { shots, warnings } = splitScript(script, { now: nowIso() });
-    state.splitWarnings = warnings;
-    if (shots.length === 0) {
-      state.scriptDirty = false;
-      persist();
-      renderScriptView();
-      toast('没有拆出镜头，请检查剧本是否包含正文。', 'error');
+  state.resplitBusy = true;
+  const splitButton = document.querySelector('#btn-split');
+  if (splitButton) {
+    splitButton.disabled = true;
+    splitButton.textContent = '处理中…';
+  }
+  try {
+    flushScript({ silentResplitInvalidation: true });
+    const script = dom.scriptInput.value;
+    if (!script.trim()) {
+      toast('剧本为空，无法拆镜。', 'error');
       return;
     }
-    state.project = {
-      ...state.project,
-      shots,
-      rules: { ...state.project.rules, targetShotIds: [] },
-      updatedAt: nowIso()
-    };
-    state.selectedShotId = shots[0].id;
-    state.attemptShotId = shots[0].id;
-    state.editorBaseRevision = shots[0].revision;
-    state.editorDirty = false;
-    state.scriptDirty = false;
-    state.pendingResplit = null;
-    persist();
-    renderAll();
-    toast(`已拆出 ${shots.length} 个镜头，可进入镜头工作台检查。`, 'success');
-    return;
-  }
+    if (state.project.shots.length === 0) {
+      const { shots, warnings } = splitScript(script, { now: nowIso() });
+      state.splitWarnings = warnings;
+      if (shots.length === 0) {
+        state.scriptDirty = false;
+        state.resplitStale = false;
+        persist();
+        toast('没有拆出镜头，请检查剧本是否包含正文。', 'error');
+        return;
+      }
+      state.project = {
+        ...state.project,
+        shots,
+        rules: { ...state.project.rules, targetShotIds: [] },
+        updatedAt: nowIso()
+      };
+      state.selectedShotId = shots[0].id;
+      state.attemptShotId = shots[0].id;
+      state.editorBaseRevision = shots[0].revision;
+      state.editorDirty = false;
+      state.scriptDirty = false;
+      state.pendingResplit = null;
+      state.resplitStale = false;
+      persist();
+      renderAll();
+      toast(`已拆出 ${shots.length} 个镜头，可进入镜头工作台检查。`, 'success');
+      return;
+    }
 
-  const result = previewResplit(state.project, { now: nowIso() });
-  if (!result.ok) {
-    toast(result.message || '重拆预览失败。', 'error');
-    return;
+    const result = previewResplit(state.project, { now: nowIso() });
+    if (!result.ok) {
+      toast(result.message || '重拆预览失败。', 'error');
+      return;
+    }
+    state.pendingResplit = result.preview;
+    state.splitWarnings = result.preview.warnings || [];
+    state.scriptDirty = false;
+    state.resplitStale = false;
+    persist();
+    toast('已生成重拆预览，请确认保留 / 新增 / 移除项。', 'info', 4200);
+  } finally {
+    state.resplitBusy = false;
+    renderScriptView();
+    if (state.pendingResplit) {
+      dom.resplitPreview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
-  state.pendingResplit = result.preview;
-  state.splitWarnings = result.preview.warnings || [];
-  state.scriptDirty = false;
-  persist();
-  renderScriptView();
-  dom.resplitPreview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  toast('已生成重拆预览，请确认保留 / 新增 / 移除项。', 'info', 4200);
 }
 
-function doApplyResplit() {
-  const result = applyResplit(state.project, { now: nowIso(), confirmRemove: true });
-  if (!result.ok) {
-    toast(result.message || '应用重拆失败。', 'error');
+async function doApplyResplit() {
+  if (state.resplitBusy) {
     return;
   }
-  state.project = result.project;
-  state.pendingResplit = null;
-  state.splitWarnings = result.report.warnings || [];
-  state.scriptDirty = false;
-  ensureSelection();
-  persist();
-  renderAll();
-  toast(
-    `重拆完成：保留 ${result.report.kept}，新增 ${result.report.added}，移除 ${result.report.removed}。`,
-    'success'
-  );
+  if (!state.pendingResplit) {
+    toast('没有待应用的重拆预览，请先重新预览。', 'info');
+    return;
+  }
+  state.resplitBusy = true;
+  renderResplitPreview();
+  try {
+    flushScript({ silentResplitInvalidation: true });
+    if (!state.pendingResplit) {
+      toast('剧本已更新，原重拆预览已失效。请重新预览并确认后再应用。', 'error', 5200);
+      return;
+    }
+    const token = state.pendingResplit.token;
+    const result = applyResplit(state.project, {
+      now: nowIso(),
+      confirmRemove: true,
+      expectedPreviewToken: token
+    });
+    if (!result.ok) {
+      if (
+        result.code === 'stale-preview' ||
+        result.code === 'needs-confirmation' ||
+        result.code === 'missing-preview-token'
+      ) {
+        state.pendingResplit = result.preview || null;
+        if (result.preview) {
+          state.splitWarnings = result.preview.warnings || [];
+          state.scriptDirty = false;
+          state.resplitStale = false;
+        } else {
+          state.resplitStale = true;
+        }
+        toast(
+          result.code === 'stale-preview'
+            ? '项目已变化，原重拆预览已失效；已按最新数据刷新预览，请重新确认。'
+            : result.message,
+          'error',
+          5600
+        );
+        return;
+      }
+      toast(result.message || '应用重拆失败。', 'error', 5600);
+      return;
+    }
+    state.project = result.project;
+    state.pendingResplit = null;
+    state.splitWarnings = result.report.warnings || [];
+    state.scriptDirty = false;
+    state.resplitStale = false;
+    ensureSelection();
+    persist();
+    renderAll();
+    toast(
+      `重拆完成：保留 ${result.report.kept}，新增 ${result.report.added}，移除 ${result.report.removed}；同时清理 ${result.report.removedAttempts} 条样例、${result.report.removedReviews} 条盲评。`,
+      'success',
+      5600
+    );
+  } finally {
+    state.resplitBusy = false;
+    renderScriptView();
+  }
 }
 
 async function doLoadSample() {
@@ -627,6 +744,7 @@ async function doLoadSample() {
     return;
   }
   state.project = result.project;
+  invalidateResplitPreview();
   state.scriptDirty = true;
   persist();
   renderScriptView();
@@ -960,6 +1078,7 @@ function handleSaveShot() {
   state.editorBaseRevision = result.shot.revision;
   state.editorDirty = false;
   state.conflict = null;
+  invalidateResplitPreview();
   persist();
   renderAll();
   toast(`镜头已保存为 revision r${result.shot.revision}。`, 'success');
@@ -987,6 +1106,7 @@ async function doForceSave() {
   state.editorBaseRevision = result.shot.revision;
   state.editorDirty = false;
   state.conflict = null;
+  invalidateResplitPreview();
   persist();
   renderAll();
   toast(`已按最新 revision 覆盖保存为 r${result.shot.revision}。`, 'success');
@@ -1035,6 +1155,7 @@ async function doReroll() {
   state.project = saved.project;
   state.editorBaseRevision = saved.shot.revision;
   state.editorDirty = false;
+  invalidateResplitPreview();
   persist();
 
   const result = rerollShot(state.project, shot.id, {
@@ -1048,6 +1169,7 @@ async function doReroll() {
   }
   state.project = result.project;
   state.editorBaseRevision = result.shot.revision;
+  invalidateResplitPreview();
   persist();
   renderAll();
   const changedLabels = result.changedFields
@@ -1111,6 +1233,7 @@ async function doAddAsset() {
     return;
   }
   state.project = assetResult.project;
+  invalidateResplitPreview();
   const patch = collectShotForm();
   const checked = patch ? [...patch.referenceIds] : [];
   if (!checked.includes(assetResult.asset.id)) {
@@ -1135,6 +1258,7 @@ async function doAddAsset() {
   state.project = result.project;
   state.editorBaseRevision = result.shot.revision;
   state.editorDirty = false;
+  invalidateResplitPreview();
   persist();
   renderAll();
   toast(`参考资产已创建并关联到本镜（r${result.shot.revision}）。`, 'success');
@@ -1527,6 +1651,7 @@ function handleAttemptRegister() {
   state.project = result.project;
   state.attemptShotId = shotId;
   state.attemptArm = arm;
+  invalidateResplitPreview();
   persist();
   renderHeader();
   renderAttemptSection();
@@ -1729,6 +1854,7 @@ function handleBlindSubmit() {
   }
 
   state.project = result.project;
+  invalidateResplitPreview();
   persist();
   renderHeader();
   const verdict = result.review.overall === 'hit' ? '命中（全部 checks 通过）' : '未命中';
@@ -1953,6 +2079,7 @@ function handleTargetChange(checkbox) {
     return;
   }
   state.project = result.project;
+  invalidateResplitPreview();
   persist();
   renderHeader();
   renderStatsSection();
@@ -1963,7 +2090,7 @@ function handleTargetChange(checkbox) {
 }
 
 function doExportProject() {
-  flushScript();
+  flushScript({ silentResplitInvalidation: true });
   downloadText(serializeProject(state.project), projectFileName(), 'application/json');
   toast('项目 JSON 已开始下载，可用于备份或迁移。', 'success');
 }
@@ -2023,6 +2150,7 @@ async function handleImportFile(file) {
   state.scriptDirty = false;
   state.splitWarnings = [];
   state.pendingResplit = null;
+  state.resplitStale = false;
   state.blindSession = false;
   state.blindQueue = [];
   state.blindIndex = 0;
@@ -2052,6 +2180,7 @@ async function doResetProject() {
   state.scriptDirty = false;
   state.splitWarnings = [];
   state.pendingResplit = null;
+  state.resplitStale = false;
   state.conflict = null;
   state.blindSession = false;
   state.blindQueue = [];
@@ -2110,6 +2239,7 @@ function bindEvents() {
     if (target.id === 'project-name') {
       const name = target.value.trim() || '未命名项目';
       state.project = { ...state.project, name, updatedAt: nowIso() };
+      invalidateResplitPreview();
       persist();
       renderHeader();
       return;
@@ -2135,8 +2265,11 @@ function bindEvents() {
     const target = event.target;
     if (target.id === 'script-input') {
       state.scriptDirty = true;
+      invalidateResplitPreview({ notify: false });
       dom.scriptCount.textContent = `${target.value.length} 字`;
-      dom.scriptHint.textContent = '剧本有未拆镜修改，建议重新预览拆镜。';
+      dom.scriptHint.textContent = state.resplitStale
+        ? '剧本有未拆镜修改，且原重拆预览已失效；请重新预览拆镜。'
+        : '剧本有未拆镜修改，建议重新预览拆镜。';
       if (scriptSaveTimer) {
         clearTimeout(scriptSaveTimer);
       }
@@ -2144,6 +2277,7 @@ function bindEvents() {
         const result = setScriptText(state.project, target.value, { now: nowIso() });
         if (result.ok) {
           state.project = result.project;
+          invalidateResplitPreview({ notify: false });
           persist();
         }
       }, 350);
@@ -2176,8 +2310,10 @@ function bindEvents() {
       const project = parseProjectJson(event.newValue);
       state.project = project;
       state.pendingResplit = null;
+      state.resplitStale = false;
       state.conflict = null;
       state.editorDirty = false;
+      state.scriptDirty = false;
       state.blindSession = false;
       state.blindQueue = [];
       state.blindIndex = 0;
@@ -2190,7 +2326,7 @@ function bindEvents() {
   });
 
   window.addEventListener('beforeunload', (event) => {
-    flushScript();
+    flushScript({ silentResplitInvalidation: true });
     if (state.editorDirty) {
       event.preventDefault();
       event.returnValue = '';
@@ -2222,10 +2358,14 @@ async function handleAction(action, element) {
       await doSplit();
       return;
     case 'apply-resplit':
-      doApplyResplit();
+      await doApplyResplit();
       return;
     case 'cancel-resplit':
+      if (state.resplitBusy) {
+        return;
+      }
       state.pendingResplit = null;
+      state.resplitStale = false;
       renderScriptView();
       toast('已取消重拆预览。', 'info');
       return;
@@ -2334,6 +2474,7 @@ async function handleAction(action, element) {
       state.blindSession = false;
       state.blindQueue = [];
       state.blindIndex = 0;
+      invalidateResplitPreview();
       persist();
       renderHeader();
       renderReviewView();

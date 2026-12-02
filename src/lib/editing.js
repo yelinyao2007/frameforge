@@ -2,7 +2,7 @@
  * 镜头编辑、字段锁定、单镜重抽与整本重拆。
  * 所有写操作都是纯函数：返回新 project，不修改入参。
  */
-import { clone, FIELD_KEYS, FIELD_DEFS, getShot } from './model.js';
+import { clone, FIELD_KEYS, FIELD_DEFS, getShot, normalizeProject } from './model.js';
 import { createId, nowIso } from './ids.js';
 import { deriveShotFields, splitScript } from './split.js';
 
@@ -290,60 +290,244 @@ function hasUserChanges(shot) {
   );
 }
 
-function overlapLength(a, b) {
-  return Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
+const RESPLIT_SIMILARITY_MIN = 0.72;
+
+function normalizeMatchQuote(text) {
+  return String(text ?? '')
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
+function quoteBigrams(text) {
+  const compact = text.replace(/\s+/g, '');
+  if (!compact) {
+    return [];
+  }
+  if (compact.length === 1) {
+    return [compact];
+  }
+  const grams = [];
+  for (let index = 0; index < compact.length - 1; index += 1) {
+    grams.push(compact.slice(index, index + 2));
+  }
+  return grams;
+}
+
+function quoteSimilarity(first, second) {
+  if (!first || !second) {
+    return 0;
+  }
+  if (first === second) {
+    return 1;
+  }
+  const firstGrams = quoteBigrams(first);
+  const secondGrams = quoteBigrams(second);
+  if (firstGrams.length === 0 || secondGrams.length === 0) {
+    return 0;
+  }
+  const counts = new Map();
+  for (const gram of firstGrams) {
+    counts.set(gram, (counts.get(gram) || 0) + 1);
+  }
+  let intersection = 0;
+  for (const gram of secondGrams) {
+    const remaining = counts.get(gram) || 0;
+    if (remaining > 0) {
+      intersection += 1;
+      counts.set(gram, remaining - 1);
+    }
+  }
+  return (2 * intersection) / (firstGrams.length + secondGrams.length);
+}
+
+function sourceDistance(first, second) {
+  return (
+    Math.abs((first?.start || 0) - (second?.start || 0)) +
+    Math.abs((first?.end || 0) - (second?.end || 0))
+  );
+}
+
+function contentMatch(shot, draft) {
+  const shotQuote = normalizeMatchQuote(shot.source?.quote);
+  const draftQuote = normalizeMatchQuote(draft.source?.quote);
+  if (!shotQuote || !draftQuote) {
+    return null;
+  }
+  if (shotQuote === draftQuote) {
+    return {
+      matchType: 'exact',
+      similarity: 1,
+      distance: sourceDistance(shot.source, draft.source)
+    };
+  }
+  const similarity = quoteSimilarity(shotQuote, draftQuote);
+  if (similarity < RESPLIT_SIMILARITY_MIN) {
+    return null;
+  }
+  return {
+    matchType: 'similar',
+    similarity,
+    distance: sourceDistance(shot.source, draft.source)
+  };
+}
+
+/**
+ * 内容优先的一对一匹配：先配对所有原文精确项，再配高度相似项。
+ * 数字区间只用于同一文本的消歧，不能单独构成匹配；
+ * 重复文本按区间距离、再按出现顺序稳定消歧。
+ */
 function matchDrafts(existingShots, drafts) {
-  const pairs = [];
+  const exactPairs = [];
+  const similarPairs = [];
   existingShots.forEach((shot, shotIndex) => {
     drafts.forEach((draft, draftIndex) => {
-      const overlap = overlapLength(shot.source, draft.source);
-      if (overlap > 0) {
-        pairs.push({ shotIndex, draftIndex, overlap });
+      const match = contentMatch(shot, draft);
+      if (!match) {
+        return;
+      }
+      const pair = { shotIndex, draftIndex, ...match };
+      if (match.matchType === 'exact') {
+        exactPairs.push(pair);
+      } else {
+        similarPairs.push(pair);
       }
     });
   });
-  pairs.sort((a, b) => b.overlap - a.overlap);
+
+  exactPairs.sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      a.shotIndex - b.shotIndex ||
+      a.draftIndex - b.draftIndex
+  );
+  similarPairs.sort(
+    (a, b) =>
+      b.similarity - a.similarity ||
+      a.distance - b.distance ||
+      a.shotIndex - b.shotIndex ||
+      a.draftIndex - b.draftIndex
+  );
+
   const matchedShots = new Set();
   const matchedDrafts = new Set();
   const matches = [];
-  for (const pair of pairs) {
+  for (const pair of [...exactPairs, ...similarPairs]) {
     if (matchedShots.has(pair.shotIndex) || matchedDrafts.has(pair.draftIndex)) {
       continue;
     }
     matchedShots.add(pair.shotIndex);
     matchedDrafts.add(pair.draftIndex);
-    matches.push({ shotIndex: pair.shotIndex, draftIndex: pair.draftIndex, overlap: pair.overlap });
+    matches.push(pair);
   }
   matches.sort((a, b) => a.draftIndex - b.draftIndex);
   return matches;
 }
 
-export function previewResplit(project, { now = nowIso() } = {}) {
+function stableStringify(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function hashText(text, seed) {
+  let hash = seed >>> 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function resplitTokenFor(project) {
+  const signature = stableStringify({
+    schemaVersion: 1,
+    projectId: project.id,
+    scriptText: project.scriptText,
+    rules: {
+      revision: project.rules.revision,
+      profileId: project.rules.profileId,
+      targetShotIds: project.rules.targetShotIds
+    },
+    shots: project.shots.map((shot) => ({
+      id: shot.id,
+      revision: shot.revision,
+      title: shot.title,
+      sceneLabel: shot.sceneLabel,
+      source: shot.source,
+      fields: shot.fields,
+      lockedFields: shot.lockedFields,
+      referenceIds: shot.referenceIds,
+      checks: shot.checks
+    })),
+    attempts: project.attempts.map((attempt) => ({
+      id: attempt.id,
+      shotId: attempt.shotId,
+      arm: attempt.arm,
+      take: attempt.take
+    })),
+    reviews: project.reviews.map((review) => ({
+      attemptId: review.attemptId,
+      blindId: review.blindId,
+      overall: review.overall
+    }))
+  });
+  const first = hashText(signature, 2166136261).toString(16).padStart(8, '0');
+  const second = hashText(signature, 2246822519).toString(16).padStart(8, '0');
+  return `resplit-v1-${first}${second}`;
+}
+
+function buildResplitPlan(project, now) {
   const { shots: drafts, warnings } = splitScript(project.scriptText, { now });
   const matches = matchDrafts(project.shots, drafts);
   const matchedShotIndexes = new Set(matches.map((match) => match.shotIndex));
   const matchedDraftIndexes = new Set(matches.map((match) => match.draftIndex));
-  const matchByShot = new Map(matches.map((match) => [match.shotIndex, match]));
+  const matchByDraft = new Map(matches.map((match) => [match.draftIndex, match]));
+
+  const attemptsByShot = new Map();
+  for (const attempt of project.attempts) {
+    if (!attemptsByShot.has(attempt.shotId)) {
+      attemptsByShot.set(attempt.shotId, []);
+    }
+    attemptsByShot.get(attempt.shotId).push(attempt);
+  }
+  const reviewedAttemptIds = new Set(project.reviews.map((review) => review.attemptId));
 
   const items = [];
+  let removedAttempts = 0;
+  let removedReviews = 0;
   project.shots.forEach((shot, shotIndex) => {
     if (!matchedShotIndexes.has(shotIndex)) {
+      const shotAttempts = attemptsByShot.get(shot.id) || [];
+      const attemptCount = shotAttempts.length;
+      const reviewCount = shotAttempts.filter((attempt) => reviewedAttemptIds.has(attempt.id))
+        .length;
+      removedAttempts += attemptCount;
+      removedReviews += reviewCount;
       items.push({
         kind: 'remove',
         existingId: shot.id,
         title: shot.title,
         revision: shot.revision,
-        edited: hasUserChanges(shot)
+        edited: hasUserChanges(shot),
+        attemptCount,
+        reviewCount
       });
     }
   });
   drafts.forEach((draft, draftIndex) => {
-    if (matchedDraftIndexes.has(draftIndex)) {
-      const match = [...matchByShot.values()].find((item) => item.draftIndex === draftIndex);
+    const match = matchByDraft.get(draftIndex);
+    if (match) {
       const existing = project.shots[match.shotIndex];
-      items.push({
+      const item = {
         kind: 'keep',
         existingId: existing.id,
         title: draft.title,
@@ -352,46 +536,100 @@ export function previewResplit(project, { now = nowIso() } = {}) {
           existing.source.start !== draft.source.start ||
           existing.source.end !== draft.source.end ||
           existing.source.quote !== draft.source.quote,
-        edited: hasUserChanges(existing)
-      });
+        edited: hasUserChanges(existing),
+        matchType: match.matchType
+      };
+      if (match.matchType === 'similar') {
+        item.similarity = Math.round(match.similarity * 1000) / 1000;
+      }
+      items.push(item);
     } else {
       items.push({ kind: 'add', title: draft.title, quote: draft.source.quote });
     }
   });
 
-  const removed = items.filter((item) => item.kind === 'remove');
+  const counts = {
+    total: drafts.length,
+    keep: matches.length,
+    add: drafts.length - matches.length,
+    remove: project.shots.length - matches.length,
+    removedAttempts,
+    removedReviews
+  };
+  const removedShotIds = new Set(
+    project.shots
+      .filter((_, shotIndex) => !matchedShotIndexes.has(shotIndex))
+      .map((shot) => shot.id)
+  );
+  const removedAttemptIds = new Set(
+    project.attempts
+      .filter((attempt) => removedShotIds.has(attempt.shotId))
+      .map((attempt) => attempt.id)
+  );
+  const removedReviewIds = new Set(
+    project.reviews
+      .filter((review) => removedAttemptIds.has(review.attemptId))
+      .map((review) => review.attemptId)
+  );
+  const token = resplitTokenFor(project);
+  const preview = {
+    token,
+    counts,
+    requiresConfirmation: counts.remove > 0,
+    items,
+    warnings
+  };
   return {
-    ok: true,
-    preview: {
-      counts: {
-        total: drafts.length,
-        keep: items.filter((item) => item.kind === 'keep').length,
-        add: items.filter((item) => item.kind === 'add').length,
-        remove: removed.length
-      },
-      requiresConfirmation: removed.length > 0,
-      items,
-      warnings
-    }
+    drafts,
+    matches,
+    preview,
+    token,
+    removedShotIds,
+    removedAttemptIds,
+    removedReviewIds
   };
 }
 
-export function applyResplit(project, { now = nowIso(), confirmRemove = false } = {}) {
-  const previewResult = previewResplit(project, { now });
-  const { preview } = previewResult;
-  if (preview.requiresConfirmation && !confirmRemove) {
+export function previewResplit(project, { now = nowIso() } = {}) {
+  const plan = buildResplitPlan(project, now);
+  return { ok: true, preview: plan.preview, token: plan.token };
+}
+
+export function applyResplit(
+  project,
+  { now = nowIso(), confirmRemove = false, expectedPreviewToken } = {}
+) {
+  const plan = buildResplitPlan(project, now);
+  if (typeof expectedPreviewToken !== 'string' || !expectedPreviewToken.trim()) {
+    return {
+      ok: false,
+      code: 'missing-preview-token',
+      message: '应用重拆前必须先预览，并携带预览 token。请重新预览后再确认。',
+      preview: plan.preview,
+      token: plan.token
+    };
+  }
+  if (expectedPreviewToken.trim() !== plan.token) {
+    return {
+      ok: false,
+      code: 'stale-preview',
+      message: '重拆预览已过期：剧本、规则、镜头或样例数据已变化。请基于最新预览重新确认。',
+      preview: plan.preview,
+      token: plan.token
+    };
+  }
+  if (plan.preview.requiresConfirmation && !confirmRemove) {
     return {
       ok: false,
       code: 'needs-confirmation',
-      message: `整本重拆将移除 ${preview.counts.remove} 个无法匹配的镜头。请先确认预览。`,
-      preview
+      message: `整本重拆将移除 ${plan.preview.counts.remove} 个无法匹配的镜头。请先确认预览。`,
+      preview: plan.preview,
+      token: plan.token
     };
   }
 
-  const { shots: drafts } = splitScript(project.scriptText, { now });
-  const matches = matchDrafts(project.shots, drafts);
+  const { drafts, matches } = plan;
   const draftToShot = new Map(matches.map((match) => [match.draftIndex, match.shotIndex]));
-  const matchedShotIndexes = new Set(matches.map((match) => match.shotIndex));
 
   const next = clone(project);
   const nextShots = [];
@@ -421,10 +659,16 @@ export function applyResplit(project, { now = nowIso(), confirmRemove = false } 
     kept += 1;
   }
 
-  const removed = next.shots.filter((_, index) => !matchedShotIndexes.has(index)).length;
+  const removed = next.shots.length - matches.length;
   next.shots = nextShots;
 
   const shotIds = new Set(next.shots.map((shot) => shot.id));
+  next.attempts = next.attempts.filter((attempt) => shotIds.has(attempt.shotId));
+  const attemptIds = new Set(next.attempts.map((attempt) => attempt.id));
+  next.reviews = next.reviews.filter((review) => attemptIds.has(review.attemptId));
+  const removedAttempts = project.attempts.length - next.attempts.length;
+  const removedReviews = project.reviews.length - next.reviews.length;
+
   const filteredTargets = next.rules.targetShotIds.filter((id) => shotIds.has(id));
   if (JSON.stringify(filteredTargets) !== JSON.stringify(next.rules.targetShotIds)) {
     next.rules.targetShotIds = filteredTargets;
@@ -432,16 +676,34 @@ export function applyResplit(project, { now = nowIso(), confirmRemove = false } 
   }
   next.updatedAt = now;
 
+  let normalized;
+  try {
+    normalized = normalizeProject(next, { now });
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'invalid-result',
+      message: `重拆结果未通过校验：${error.message}`,
+      errors: error.errors || [],
+      preview: plan.preview,
+      token: plan.token
+    };
+  }
+
   return {
     ok: true,
-    project: next,
+    project: normalized,
     report: {
       kept,
       added,
       removed,
+      removedAttempts,
+      removedReviews,
+      removedShotIds: [...plan.removedShotIds],
       confirmed: true,
       requiresConfirmation: false,
-      warnings: preview.warnings
+      warnings: plan.preview.warnings,
+      token: plan.token
     }
   };
 }
