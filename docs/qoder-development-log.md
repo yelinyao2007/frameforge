@@ -7,7 +7,7 @@
 
 - 任务来源：软件开发专家团·项目经理任务书「帧序工坊｜Qoder 比赛版」。
 - 实现、自测与文档：Qoder 实现工程师。
-- 验收环境：本机 Node.js + headless Chrome；所有数据在本地，不调用付费视频 API。
+- 验收环境：本机 Node.js + headless Chrome + Qoder in-app Browser；所有数据在本地，不调用付费视频 API。
 - 目标远端：`origin` = `git@github.com:yelinyao2007/frameforge.git`。
 - 基线：远端 `main` 的 `9e73d4b`（`Remove legacy dual-tool harness startup package`）。旧双工具 harness 启动包已在该提交移除；本轮从业务需求重新实现，没有从 Git 历史恢复、复制或改写旧代码 / 文案。
 - 本地工作副本：`frameforge-qoder`（与目标仓库同源，项目内文件只使用相对路径）。
@@ -290,6 +290,53 @@ A = 0/1 = 0%（目标 3，noAttempt 2，未盲评 1）
 B = 1/1 = 100%（目标 3，noAttempt 2，未盲评 0）
 ```
 
+### 4.8 前后端分离纵切：本地 API、文件持久化与页面保存队列
+
+基线：`0b9a319`（已含 B1/B2 与 M1–M4）。本轮没有改写这些领域修复，只新增进程边界与持久化通道。
+
+实现：
+
+- `server/store.mjs`：`.data/projects/<id>.json` 文件持久化；外层保存 `kind / schemaVersion / revision / savedAt / project`；唯一临时文件 + `rename`；项目级串行队列；启动扫描恢复；损坏文件跳过并警告。
+- `server/main.mjs`：零依赖 HTTP API；`GET /api/health`、项目列表 / 创建 / GET / PATCH / PUT、初始拆镜、单镜 PATCH、原子重抽、导入、评分；共享 `src/lib` 重新校验；项目 revision 与镜头 revision 双重检查；中文错误信封；CORS 允许列表；只绑定 `127.0.0.1`。
+- `src/web/api.js`：页面唯一网络入口；默认 `http://127.0.0.1:8787/api`；`FRAMEFORGE_API_BASE` 覆盖；超时、非 JSON、错误解析。
+- `src/web/app.js`：启动改为异步读取 API 项目列表 / 最近项目或新建；API 不可用时显式显示“API 未连接”；项目正文不再写 localStorage；串行保存队列；初始拆镜 / 单镜保存 / 重抽使用专用接口，其他写操作走 PUT；409 拒绝覆盖并提示重新加载；旧 key 迁移入口；剧本草稿在已有镜头时仅保留内存，应用重拆后再写 API。
+- `scripts/serve.mjs`：改为只提供 `src/` 白名单；拒绝 `.data`、`server`、`test`、`harness`、`.git`、`package.json` 与 `/api`；不代理 API。
+- `scripts/dev.mjs` + `package.json`：`npm run api` / `npm run web` / `npm run dev`；双进程任一退出时停止另一个。
+- `test/server.test.js`：临时目录 + 随机端口，覆盖健康 / 创建 / 拆镜 / 编辑锁定 / GET 与列表一致、关闭重启恢复、项目与镜头 409、导入 id 冲突、评分一致、错误码 / 405 / 非法 JSON / CORS、静态路径边界。
+
+纵切过程中发现的真实问题：
+
+- 首次浏览器启动时 API 可被 curl 访问，但页面报告 CORS 失败。原因是成功响应未带 `Access-Control-Allow-Origin`，只有错误分支带。修复为每个允许来源的响应先 `res.setHeader`，并补充成功响应 CORS 断言，防止只测预检。
+- 顶部 `hidden` 按钮被 `.btn { display: inline-flex }` 覆盖，导致“重试保存”“迁移本机旧项目”误显示。增加 `[hidden] { display: none !important; }`。
+
+验证：
+
+```text
+npm test
+tests 52 / pass 52 / fail 0 / duration_ms 256.9214
+```
+
+双进程启动器（8788 / 4174，独立数据目录）：
+
+```text
+GET /api/health -> 200 {"ok":true,...}
+GET /src/web/   -> 200
+OPTIONS/GET 预检与成功响应均返回 Access-Control-Allow-Origin: http://127.0.0.1:4174
+```
+
+in-app Browser 纵切（`http://127.0.0.1:4173/src/web/`）：
+
+```text
+启动：页面显示“本地 API · http://127.0.0.1:8787/api”，服务端 r1，并已由页面经 API 创建空白项目
+输入剧本：input 事件经 API PUT 保存到 r2
+拆镜：从页面上下文 POST /projects/<id>/split -> 200，revision 3，3 镜；刷新后页面渲染 3 镜
+单镜编辑 / 锁定：从页面上下文 PATCH /shots/<id> -> 200，项目 r4，镜头 r2，lockedFields=["subject"]
+停止 API -> 重启同一数据目录 -> 刷新页面：服务端 r4，3 镜，首个镜头显示“锁定 1”
+localStorage：仅 frameforge.lastProjectId 与待迁移旧 key，没有新的项目正文
+```
+
+限制：本会话的 in-app Browser 未提供可用的原生视口（`NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`），点击类操作无法执行。因此上述“输入剧本”使用 accessibility 值写入，“拆镜 / 单镜编辑”使用页面上下文 API 写入后刷新核对；完整按钮点击与表单保存仍需在可用视口或历史 headless Chrome 烟测环境中重跑。该限制不改变 API / 持久化测试结果，但不能替代完整 UI 点击验收。
+
 ## 5. 提交记录
 
 | 提交 | 说明 |
@@ -305,6 +352,8 @@ B = 1/1 = 100%（目标 3，noAttempt 2，未盲评 0）
 | `0242dba` | `README.md`、`docs/design.md`、`docs/harness.md`、本记录 |
 | `7ebfdec` | 画面 prompt / 生成参数分离、负向 warning 条件化、模型输入调研与测试 |
 | `74a88fd` | B1/B2：内容感知重拆、移除依赖清理、稳定预览 token 与页面防漂移；复现与复测见 4.6 |
+| `0b9a319` | M1–M4：严格导入校验、首抽分母、盲评隐私与 JSONL 口径；复现与复测见 4.7 |
+| `8da8a26` | 前后端分离纵切：本地 API、文件持久化、页面保存队列、迁移入口、API / 静态测试 |
 
 所有提交均为正常提交，未使用 amend / force push。远端核对见最终交付报告中的 `git fetch`、`git rev-parse`、`git ls-tree` 实际输出。
 
@@ -317,5 +366,8 @@ B = 1/1 = 100%（目标 3，noAttempt 2，未盲评 0）
 - 完全重复的原文无法从内容区分，只能按区间距离和出现顺序消歧；这符合确定性要求，但不代表语义归属。
 - 预览 token 只校验当前会话中的输入一致性，不持久化待应用预览；刷新或跨标签页更新后会重新载入项目并要求重新预览。
 - 盲评为人工填写，没有自动视频质量评分或统计显著性分析。
-- 单项目 localStorage 存储，受浏览器容量限制；大量 packetSnapshot 时需依赖 JSON 备份。
+- 本地 API 无鉴权，只适合绑定 `127.0.0.1` 的本机演示；未验证公网暴露、多用户或反向代理场景。
+- 文件锁是单进程内队列；同一数据目录不应同时由多个 API 进程写入。写入未做 fsync，极端断电仍可能丢最后一次写入。
+- 已有镜头时，未应用的剧本修改只保留在本页内存，刷新会丢失；这是避免 `source` 偏移失效的有意限制。
+- 当前 in-app Browser 指针视口不可用，纵切只完成启动、输入、刷新渲染与 API 写入/恢复核对，没有完成按钮点击级 UI 回归。历史 headless Chrome 烟测结果属于旧版本，不等同于本轮完整 UI 验证。
 - 模型输入调研中，Runway Gen-4 指南本次返回 403、Veo 文档抓取失败；相关参数与能力结论仍待人工复核，且未做付费生成验证。

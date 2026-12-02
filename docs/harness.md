@@ -23,10 +23,10 @@
 ### 2.1 启动与载入
 
 ```bash
-npm start
+npm run dev
 ```
 
-打开 `http://127.0.0.1:4173/`，进入「剧本与拆镜」：
+打开 `http://127.0.0.1:4173/src/web/`，进入「剧本与拆镜」。`npm run dev` 同时启动默认 `127.0.0.1:8787` 的 API 与默认 `127.0.0.1:4173` 的静态前端；项目数据写入 `.data/projects/`。也可分别执行 `npm run api` 与 `npm run web`。
 
 - 方式 A：「导入项目」选择 `harness/sample-project.json`；
 - 方式 B：复制 `harness/sample-script.md` 的纯文本，粘贴后整本拆镜，并按冻结配置勾选目标镜头。

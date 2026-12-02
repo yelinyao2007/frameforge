@@ -7,7 +7,7 @@
 非目标与边界：
 
 - 不调用付费视频生成 / 转写 / 托管 API，不做自动投递。
-- 不做服务器、数据库、多用户、鉴权。
+- 不做公网服务、数据库、多用户或鉴权；本地 API 只绑定 `127.0.0.1`。
 - 不复刻旧双工具启动包，也不依赖任何 npm 包。
 - 不把人工盲评包装成自动质量模型；小样本只做描述。
 
@@ -15,19 +15,23 @@
 
 ```text
 浏览器（src/web）
-  index.html + styles.css + app.js
-        │
-        ├── 共享核心（src/lib，纯 ESM，无 DOM）
-        │     model / split / editing / packet / review / ids
-        │
-        ├── localStorage（单项目自动保存）
-        └── 项目 JSON 导入 / 导出
+  index.html + styles.css + app.js + api.js
+        │  fetch JSON
+        ▼
+server/main.mjs  (API，默认 127.0.0.1:8787)
+  ├── 共享核心（src/lib，纯 ESM，无 DOM）
+  │     model / split / editing / packet / review / ids
+  └── server/store.mjs
+        └── .data/projects/<id>.json（唯一持久化权威）
 
-Node（零依赖）
-  scripts/serve.mjs   本地静态服务器（浏览器入口）
-  scripts/score.mjs   独立评分脚本（不依赖页面评分实现）
-  test/*.test.js      node --test
+scripts/serve.mjs  (静态前端，默认 127.0.0.1:4173)
+  └── 只提供 src/；不代理 /api
+
+scripts/score.mjs   独立评分脚本（不依赖页面评分实现）
+test/*.test.js      node --test
 ```
+
+浏览器不再把项目正文写入 localStorage。页面只保存最近项目 id，并保留旧 `frameforge.project.v1` 的读取入口用于显式迁移。
 
 核心库同时被浏览器与 Node 使用：
 
@@ -40,7 +44,7 @@ Node（零依赖）
 | `src/lib/review.js` | 样片登记、盲评队列、提交盲评、指标、评分数据包 / JSONL、揭晓数据 |
 | `src/lib/ids.js` | 随机 ID、短 ID、ISO 时间 |
 
-所有修改操作返回新对象，不原地修改传入项目；只有 localStorage 写入发生在页面层。
+所有领域修改操作返回新对象，不原地修改传入项目；API、页面、测试与独立评分脚本共用同一数据契约。进程边界、revision 与失败策略详见 `docs/architecture.md`，接口详见 `docs/api-contract.md`。
 
 ## 3. 数据契约
 
@@ -254,16 +258,19 @@ splitScript(scriptText, { now })
 
 ## 9. 存储、导入与导出
 
-- localStorage key：`frameforge.project.v1`，保存完整项目 JSON。
-- 页面启动读取并归一化；读取失败时打开空白项目并在 toast 中说明，不立即覆盖原存储。
-- 项目导入：先 `parseProjectJson` 校验 schema、字段、ID、引用；通过后弹确认，再替换当前项目。
-- 导入校验还会拒绝：`source.quote` 与 `scriptText.slice(start, end)` 不一致；`referenceIds` 指向不存在的资产；review 的 items 与 attempt 所属镜头的 checks 不完整、重复或含额外 check；显式 `overall` 与 `items.every(pass)` 的推导值不一致。错误路径定位到具体镜头 / review / item。
+- 项目正文只经本地 API 读写，服务端以 `.data/projects/<id>.json` 为唯一权威；默认目录可用 `FRAMEFORGE_DATA_DIR` 覆盖。每次写入使用临时文件 + `rename`，每个项目串行写入。
+- 页面启动先请求 API 项目列表，取最近项目或由 API 创建空白项目；API 不可用时显式显示“API 未连接”，不回退 localStorage。
+- localStorage 只保存 `frameforge.lastProjectId`；旧 key `frameforge.project.v1` 只用于“迁移本机旧项目”读取，导入成功后才删除。
+- 页面写操作通过串行保存队列发送：专用接口用于初始拆镜、单镜保存、重抽，其余写操作走 `PUT /api/projects/:id`。每次写入携带服务端项目 revision；409 时拒绝覆盖并提示重新加载。
+- 已有镜头时，剧本输入是仅本页内存中的草稿；必须执行“重新预览 → 应用重拆”，新的剧本与镜头结构才一起写入 API。其他写操作不会把未应用草稿写入服务端。
+- 项目导入：页面先本地 `parseProjectJson` 提示用户，再调用 `POST /api/projects/import`；API 重新执行归一化与 M1 严格校验。id 冲突默认分配新项目 id，不覆盖现有项目。
+- 导入校验拒绝：`source.quote` 与 `scriptText.slice(start, end)` 不一致；`referenceIds` 指向不存在的资产；review 的 items 与 attempt 所属镜头的 checks 不完整、重复或含额外 check；显式 `overall` 与 `items.every(pass)` 的推导值不一致。错误路径定位到具体镜头 / review / item。
 - 已有盲评的镜头禁止修改 checks（`checks-locked-by-review`），避免生成无法重新导入的历史数据；其他字段仍可编辑。
-- 项目导出：完整 JSON；`serializeProject` 末尾换行。
+- 项目导出：页面内存中的完整 JSON；`serializeProject` 末尾换行。导出不依赖服务端专用下载接口。
 - 评分数据包：`buildScoreBundle` 内含项目元信息、目标镜头、镜头 checks、attempts、reviews；不包含 packetSnapshot 大文本与 scriptText。
 - 盲评 JSONL：首行是 `frameforge-score-meta`，含 `schemaVersion / projectId / projectName / rulesRevision / targetShotIds / shots / attempts / exportedAt`；随后每行一条 `frameforge-review`，保留 arm / take 供揭晓审计。独立脚本按 meta 的完整目标与 attempts 复算，分母与页面一致。
 - 旧格式 JSONL（无 meta）仍可解析，但只能按已出现过的 shotId 推断目标与 attempts；CLI 的 `sourceKind` 会明确标注「不等同页面完整分母」。
-- 跨标签页：监听 `storage` 事件，重新载入并重置编辑状态；避免两个标签页静默覆盖。
+- 多标签页：不再监听 localStorage 项目正文；同一项目的并发写入由服务端 revision 拦截，后写方收到 409 并提示重新加载。
 
 ## 10. Web 层
 
@@ -273,41 +280,50 @@ splitScript(scriptText, { now })
   2. 镜头工作台：搜索、列表、字段表单、锁、checks、资产、历史、冲突框、重抽、packet。
   3. 样片与盲评：登记、attempt 表、盲评批次、揭晓、统计、目标清单、导出。
 - 所有用户内容经 `esc()` 转义；外部样片 URL 仅允许 `http/https`，用 `noopener noreferrer` 打开；盲评期 URL 不写入可见文本或 `href`。
-- 状态提示：顶部自动保存状态、保存 / 冲突 / 警告 toast、packet 警告、小样本提示、盲评进度。
-- 事件使用 `data-action` 委托；表单提交阻止默认行为并调用核心库。
-- 页面不发起任何 fetch/XHR；复制使用 Clipboard API 或兜底 `execCommand`；下载使用 Blob URL。
+- 状态提示：顶部显示本地 API 地址、服务端 revision、保存 / 保存冲突 / API 未连接状态；另用 toast 提示冲突、校验与 packet 警告。
+- 事件使用 `data-action` 委托；表单提交阻止默认行为并调用核心库或 API。
+- 页面唯一的网络入口是 `src/web/api.js`；所有项目读写都经本地 API。复制使用 Clipboard API 或兜底 `execCommand`；下载使用 Blob URL。
+- API 未连接时提供“重试连接”；旧 localStorage 项目通过“迁移本机旧项目”显式导入。
 
 ## 11. 测试
 
-- `node --test` 45 项，覆盖：
+- `node --test` 52 项，覆盖：
   - 拆镜：空输入、场标题、偏移一致性、重复文本、长动作、对白主体、确定性；
   - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认、盲评后 checks 锁定；
   - packet：完整性、资产过滤、警告、rulesRevision；
   - 样片与盲评：B 快照、take 递增、盲评洗牌 / 隐藏、队列不泄露 URL / 文件名 / take / 组别、hit / duplicate、手工指标、导出；
   - 导入校验：往返、非法 JSON / schema、重复 ID / 未知引用、五类非法 review / source / reference 形态、错误路径；
   - 独立脚本：手工期望、bundle、meta JSONL、旧格式 JSONL、项目 JSON 四路口径一致性、JSONL 引用与坏行报错；
-  - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值、模板 meta 行。
-- 浏览器烟测（本机 headless Chrome）验证真实入口、拆镜、编辑 / 锁定 / 重抽、登记、盲评隐藏、新首抽分母、逐镜头目标过滤、中性样片状态 / 安全打开 URL、统计、揭晓、刷新恢复、导出 / 导入与独立脚本一致性；详见 `docs/qoder-development-log.md`。该烟测脚本为临时验收脚本，未纳入仓库。
+  - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值、模板 meta 行；
+  - API / 存储：临时目录与随机端口上的健康检查、创建、拆镜、镜头编辑 / 锁定、GET / 列表一致、关闭重启恢复、项目与镜头 revision 冲突、导入 id 冲突、评分一致、错误码 / 405 / 非法 JSON / CORS；
+  - 静态边界：只提供 `src/`，拒绝 `.data`、`server`、`test`、`harness`、`.git`、`package.json` 与 `/api`。
+- 浏览器烟测分两阶段：历史轮次用本地 headless Chrome 验证完整交互；本轮纵切在 in-app Browser 验证页面启动、API 在线状态、拆镜结果渲染与 API 重启后的 GET 恢复。当前会话的 in-app Browser 指针视口不可用，镜头编辑 / 锁定是在浏览器上下文通过 API 写入后刷新核对，详见 `docs/qoder-development-log.md`。
 
 ## 12. 关键取舍
 
 | 取舍 | 原因 |
 | --- | --- |
-| 零依赖 + 原生 ESM | 比赛版可离线审计、启动简单；避免供应链与构建复杂度 |
-| 共享核心库 | 页面、测试、评分工具使用同一数据契约，减少口径漂移 |
+| 零依赖 + 原生 ESM | 启动简单、可审计；避免供应链与构建复杂度 |
+| 前后端分进程 | 浏览器只经真实 HTTP API 读写；服务端权威校验与文件持久化，刷新 / 重启可恢复 |
+| 静态服务器只服务 `src/` | 把页面入口与数据 / 服务端 / 测试文件隔离，避免误暴露 |
+| 共享核心库 | 页面、API、测试、评分工具使用同一数据契约，减少口径漂移 |
 | 确定性启发式拆镜 | 可复现、可预览、无模型成本；不追求语义完美 |
-| 显式 revision + 冲突 | 跨标签页 / 导入后不静默覆盖用户编辑 |
+| 显式 revision + 冲突 | 多标签页 / 重启 / 导入后不静默覆盖用户编辑 |
+| 文件存储 + 原子 rename | 本地演示无需数据库；单项目串行写入可恢复、可审计 |
 | 重拆先预览 | 保留编辑与锁定，移除必须确认 |
+| 剧本草稿仅内存 | 已有镜头时直接改原文会破坏 source 偏移；必须与重拆结果一起写入 |
 | 盲评隐藏整页相关区域 | 仅隐藏卡片组别不足以防推断；批次隔离更可靠 |
 | 独立评分脚本 | 规避页面评分自证；交叉实现便于发现公式错误 |
 | 不接视频 API | 不产生费用、不引入密钥；样片由用户外部获得或留空 |
-| 单一本地项目 | 符合单人比赛演示；导入 / 导出承担迁移与备份 |
 
 ## 13. 已知限制
 
 - 拆镜基于规则，无法理解复杂指代、多人同场交错对白、非常规排版。
 - 盲评由人工完成；没有自动视频理解或质量打分。
 - 没有统计显著性检验；小样本只描述。
-- localStorage 有容量上限；大量 packetSnapshot / 长剧本时需依赖项目 JSON 备份。
-- 浏览器烟测依赖本机 Chrome 与临时脚本，不作为 `npm test` 的一部分。
+- 本地演示无鉴权，只绑定 `127.0.0.1`；不适合直接暴露到公网。
+- 单进程文件锁只覆盖当前 API 进程；同一 `.data` 目录不应同时被多个 API 进程写入。
+- 文件写入使用 rename 原子替换，但未实现 fsync；极端断电场景仍可能丢失最后一次成功响应前的写入。
+- 已有镜头时，未应用的剧本修改只在本页内存中，刷新会丢失；页面会明确提示并通过重拆流程写入。
+- 浏览器完整交互烟测依赖本机 Chrome / in-app Browser 视口与临时脚本，不作为 `npm test` 的一部分。
 - 不包含真实付费跑批，因此仓库内没有真实视频样片；可用 `sample.kind = none` 完成输入侧对照与流程验收。
