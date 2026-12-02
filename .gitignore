@@ -1,5 +1,6 @@
 .data/
 .tmp/
+.cache/
 node_modules/
 test-results/
 Thumbs.db

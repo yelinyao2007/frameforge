@@ -14,6 +14,7 @@
     "test:integration": "node --test \"test/integration/*.test.js\"",
     "test:regression": "node --test \"test/regression/*.test.js\"",
     "test:e2e": "node --test \"test/e2e/*.test.js\"",
+    "test:e2e:prepare": "node test/e2e/prepare-chrome.mjs",
     "score": "node scripts/score.mjs"
   },
   "engines": {

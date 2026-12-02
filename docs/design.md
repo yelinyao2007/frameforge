@@ -289,13 +289,15 @@ splitScript(scriptText, { now })
 
 ## 11. 测试
 
-- `npm test`（unit + integration + regression）52 项，覆盖：
+- `npm test`（unit + integration + regression）55 项，覆盖：
   - 拆镜：空输入、场标题、偏移一致性、重复文本、长动作、对白主体、确定性；
   - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认、盲评后 checks 锁定；
   - packet：完整性、资产过滤、警告、rulesRevision；
   - 样片与盲评：B 快照、take 递增、盲评洗牌 / 隐藏、队列不泄露 URL / 文件名 / take / 组别、hit / duplicate、手工指标、导出；
   - 导入校验：往返、非法 JSON / schema、重复 ID / 未知引用、五类非法 review / source / reference 形态、错误路径；
   - 独立脚本：手工期望、bundle、meta JSONL、旧格式 JSONL、项目 JSON 四路口径一致性、JSONL 引用与坏行报错；
+  - 公开夹具链路：从 `test/fixtures/review-flow.json` 登记 A/B attempts，校验 take 递增与重复拒绝、盲评队列隐私，完成盲评后导出 bundle / JSONL，并用独立 `score.mjs` 复算分母、命中、noAttempt 与 unreviewed；
+  - 浏览器准备：`findChromePath` 可注入候选；候选为空时抛出包含 `test:e2e:prepare` 与 `CHROME_PATH` 的明确错误，测试不依赖本机 Chrome；
   - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值、模板 meta 行；
   - API / 存储：临时目录与随机端口上的健康检查、创建、拆镜、镜头编辑 / 锁定、GET / 列表一致、关闭重启恢复、项目与镜头 revision 冲突、导入 id 冲突、评分一致、错误码 / 405 / 非法 JSON / CORS；
   - 静态边界：`/src/web/`、`/shared/` 映射与 `/src/lib/` 旧路径兼容；拒绝 `.data`、`backend`、`test`、`harness`、`.git`、`package.json` 与 `/api`。
@@ -303,7 +305,8 @@ splitScript(scriptText, { now })
   - 载入样例 → 拆镜 → 锁定 subject、设置 framing 近景 → 保存 → 刷新后断言锁与景别保留；
   - 双标签：A 保存后 B 用旧 revision 保存，出现明确冲突状态，服务端保留 A 的值且版本不推进；
   - 页面已加载后关闭 API，保存显示“API 未连接”；同一端口/数据目录恢复后点击重试成功写入。
-- E2E 失败时把截图、DOM、页面日志写入 `test-results/`；CI 在失败时上传。
+- 无预装 Chrome 时可用 `npm run test:e2e:prepare` 复用本机浏览器，或用固定版本 `@puppeteer/browsers@3.3.0` 下载 Chrome for Testing 到 `.cache/chrome/`（不提交）；`CHROME_PATH` 始终优先。
+- E2E 失败时把截图、DOM、页面日志写入 `test-results/`；CI 校验 `CHROME_PATH` 存在且可执行、保存完整 E2E 日志，并显式断言 tests 3 / pass 3 / fail 0，失败时上传证据。
 
 ## 12. 关键取舍
 
@@ -331,5 +334,5 @@ splitScript(scriptText, { now })
 - 单进程文件锁只覆盖当前 API 进程；同一 `.data` 目录不应同时被多个 API 进程写入。
 - 文件写入使用 rename 原子替换，但未实现 fsync；极端断电场景仍可能丢失最后一次成功响应前的写入。
 - 已有镜头时，未应用的剧本修改只在本页内存中，刷新会丢失；页面会明确提示并通过重拆流程写入。
-- 真实浏览器 E2E 依赖本机 Chrome / Chromium，由 `npm run test:e2e` 单独运行，不计入无浏览器的 `npm test`；找不到浏览器时明确报错。
+- 真实浏览器 E2E 依赖本机 Chrome / Chromium，由 `npm run test:e2e` 单独运行，不计入无浏览器的 `npm test`；找不到浏览器时明确报错，可用 `npm run test:e2e:prepare` 下载到 `.cache/chrome/`。
 - 不包含真实付费跑批，因此仓库内没有真实视频样片；可用 `sample.kind = none` 完成输入侧对照与流程验收。

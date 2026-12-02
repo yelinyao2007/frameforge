@@ -10,27 +10,37 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const CHROME_CANDIDATES = [
-  process.env.CHROME_PATH,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-  join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
-  '/usr/bin/google-chrome',
-  '/usr/bin/google-chrome-stable',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium'
-];
+function systemChromeCandidates(env) {
+  return [
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    env.LOCALAPPDATA
+      ? join(env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe')
+      : null,
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium'
+  ].filter(Boolean);
+}
 
-export function findChromePath() {
-  for (const candidate of CHROME_CANDIDATES) {
+/**
+ * 查找 Chrome / Chromium 可执行文件。
+ *
+ * 默认顺序：CHROME_PATH → 常见系统安装位置。
+ * 测试或准备脚本可用 candidates 注入搜索列表，避免依赖本机安装。
+ */
+export function findChromePath({ env = process.env, candidates } = {}) {
+  const search = candidates ?? [env.CHROME_PATH, ...systemChromeCandidates(env)];
+  for (const candidate of search) {
     if (candidate && existsSync(candidate)) {
       return candidate;
     }
   }
   throw new Error(
-    '未找到 Chrome/Chromium。请安装系统浏览器，或用 CHROME_PATH 指向可执行文件后重试。'
+    '未找到 Chrome/Chromium。请安装系统浏览器，或运行 `npm run test:e2e:prepare` 准备 Chrome for Testing，再用 CHROME_PATH 指向可执行文件后重试。'
   );
 }
 

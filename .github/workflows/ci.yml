@@ -44,6 +44,23 @@ jobs:
       - name: Export CHROME_PATH
         run: echo "CHROME_PATH=${{ steps.chrome.outputs.chrome-path }}" >> "$GITHUB_ENV"
 
+      - name: Verify Chrome executable
+        run: |
+          if [ -z "${CHROME_PATH:-}" ]; then
+            echo "::error::未找到 Chrome/Chromium：CHROME_PATH 为空，请检查 setup-chrome 输出。"
+            exit 1
+          fi
+          if [ ! -f "$CHROME_PATH" ]; then
+            echo "::error::未找到 Chrome/Chromium：文件不存在 $CHROME_PATH"
+            exit 1
+          fi
+          if [ ! -x "$CHROME_PATH" ]; then
+            echo "::error::Chrome/Chromium 不可执行：$CHROME_PATH"
+            exit 1
+          fi
+          echo "CHROME_PATH=$CHROME_PATH"
+          "$CHROME_PATH" --version
+
       - name: Start API and static frontend
         run: |
           mkdir -p "$FRAMEFORGE_DATA_DIR"
@@ -76,7 +93,12 @@ jobs:
         run: npm run test:regression
 
       - name: Real-browser E2E tests
-        run: npm run test:e2e
+        run: |
+          set -o pipefail
+          npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+
+      - name: Assert E2E executed 3 cases
+        run: node test/e2e/assert-run.mjs "$RUNNER_TEMP/e2e.log"
 
       - name: Upload failure evidence
         if: failure()
@@ -87,6 +109,7 @@ jobs:
             test-results/
             ${{ runner.temp }}/api.log
             ${{ runner.temp }}/web.log
+            ${{ runner.temp }}/e2e.log
           if-no-files-found: ignore
           retention-days: 7
 

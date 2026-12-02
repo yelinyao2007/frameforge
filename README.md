@@ -8,6 +8,24 @@
 
 应用运行要求 Node.js >= 20，无需安装运行依赖。真实浏览器 E2E 使用 Node 内置 `WebSocket`（Node 22+）与本机 Chrome / Chromium，可用 `CHROME_PATH` 指向浏览器可执行文件。
 
+### 干净环境运行真实浏览器 E2E
+
+无预装 Chrome 时，用下面的准备命令下载 Chrome for Testing 并导出路径；已安装 Chrome 时直接复用，不重复下载。浏览器只写入 `.cache/chrome/`，该目录与运行时依赖都不会提交。
+
+```bash
+export CHROME_PATH="$(npm run --silent test:e2e:prepare)"
+npm run test:e2e
+```
+
+PowerShell：
+
+```powershell
+$env:CHROME_PATH = (npm run --silent test:e2e:prepare)
+npm run test:e2e
+```
+
+准备脚本默认优先 `CHROME_PATH` 与系统浏览器；找不到时才用固定版本 `@puppeteer/browsers@3.3.0` 通过 `npx` 下载。需要单独验证下载路径时可运行 `node test/e2e/prepare-chrome.mjs --download`。
+
 ### 一个命令启动两个进程
 
 ```bash
@@ -85,7 +103,7 @@ backend/main.mjs（API 127.0.0.1:8787）
 
 自动测试：
 
-1. `npm test`：`test/unit/`、`test/integration/`、`test/regression/` 共 52 项测试。
+1. `npm test`：`test/unit/`、`test/integration/`、`test/regression/` 共 55 项测试。
 2. `npm run test:e2e`：真实 Chrome 下 3 项端到端验收（保存后刷新持久化、双标签旧 revision 冲突、API 离线失败与恢复重试），截图写入 `test-results/`。
 
 手工验收：
@@ -133,6 +151,7 @@ backend/main.mjs（API 127.0.0.1:8787）
 │   └── score.mjs       独立评分脚本
 ├── test/
 │   ├── fixtures.js
+│   ├── fixtures/       公开盲评链路夹具（无媒体、无绝对路径）
 │   ├── unit/           纯领域层
 │   ├── integration/    API、静态服务与 URL 兼容
 │   ├── regression/     往返、重拆、评分脚本
@@ -161,12 +180,13 @@ npm test                               # unit + integration + regression（无�
 npm run test:unit                      # 纯领域层
 npm run test:integration               # API、静态服务与 URL 兼容
 npm run test:regression                # 往返、重拆、评分脚本
+npm run test:e2e:prepare               # 无预装 Chrome 时准备并输出 CHROME_PATH
 npm run test:e2e                       # 真实 Chrome；可用 CHROME_PATH 覆盖
 node scripts/score.mjs <文件>          # 独立评分，支持评分数据包 / 项目 JSON / JSONL
 node scripts/score.mjs <文件> --json   # JSON 输出
 ```
 
-`score.mjs` 刻意不 import 页面的评分实现，用独立代码复算同一公式。CI 在 `.github/workflows/ci.yml` 中依次运行四组测试；E2E 失败时上传 `test-results/` 截图、DOM / 日志与服务日志。
+`score.mjs` 刻意不 import 页面的评分实现，用独立代码复算同一公式。CI 在 `.github/workflows/ci.yml` 中先校验 `CHROME_PATH` 存在且可执行并打印版本，再依次运行四组测试；E2E 完整日志保存在 `RUNNER_TEMP/e2e.log`，并显式断言 3 个用例全部执行（tests 3 / pass 3 / fail 0）。失败时上传 `test-results/` 截图、DOM / 日志与服务日志。
 
 ## 数据与隐私
 
@@ -175,6 +195,18 @@ node scripts/score.mjs <文件> --json   # JSON 输出
 - 项目 JSON 与评分导出由浏览器本地下载。
 - 无公网服务、无数据库、无鉴权、无外部字体或统计脚本。
 - API 与静态服务器都只绑定 `127.0.0.1`。
+
+## 真实样本状态（叶公好龙）
+
+| 项目 | 状态 |
+| --- | --- |
+| 本地授权原件 | 26 个 MP4、8 张 PNG、1 份 14 段剧本、2 份提示词、1 份 SRT |
+| 公开仓库真实媒体 | 0；只保留 `harness/real-case/manifest.json` 的相对路径、字节数与 SHA-256 |
+| 段 4 候选 | `04.mp4`、`4-1.mp4` 是同一镜头的 2 个 `historical-candidate`，不是 A/B，不是首抽 |
+| 缺失生成记录 | 0 条可证明模型 / seed / 生成顺序 / 首抽的记录 |
+| 待补配对 | 13 个段级文件名候选 + 段 4 两个候选仍待补证；`05-2` 不确定，6 个 `cgt-*` 未映射，4 个参考/样片未配对 |
+
+口径：历史候选不进入首抽分母；目标镜头没有登记 take 1 attempts 时计入 `noAttempt`；不付费生成，不下载或外发本地素材。清单与核验说明见 `harness/real-case/`。
 
 ## 比赛边界
 
@@ -189,7 +221,7 @@ node scripts/score.mjs <文件> --json   # JSON 输出
 - 盲评由人工完成，没有自动视频质量评分；不包含统计显著性检验。
 - 已有镜头时，未应用的剧本修改只在本页内存中，刷新会丢失；需先预览并应用重拆才会写入 API。
 - 本地演示无鉴权、无数据库；单进程文件锁不覆盖多个 API 进程同时写同一目录。
-- E2E 需要本机 Chrome / Chromium（或 CI 安装），不计入无浏览器的 `npm test`；找不到浏览器时会明确报错而不是跳过。
+- E2E 需要本机 Chrome / Chromium（或 CI 安装），不计入无浏览器的 `npm test`；找不到浏览器时会明确报错而不是跳过。无预装浏览器可用 `npm run test:e2e:prepare` 准备，浏览器缓存在 `.cache/chrome/` 且不提交。
 - 本轮没有真实付费跑批，因此仓库内没有真实视频样片；可用 `sample.kind = none` 完成输入侧与流程验收。
 
 ## 文档

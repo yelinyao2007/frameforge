@@ -1,0 +1,303 @@
+{
+  "kind": "frameforge-review-flow-fixture",
+  "schemaVersion": 1,
+  "note": "公开夹具：样片只用 none、example.invalid URL 或占位文件名，不下载、不读取任何媒体。",
+  "project": {
+    "schemaVersion": 1,
+    "id": "project-review-flow-fixture",
+    "name": "公开盲评链路夹具",
+    "scriptText": "第一场 清晨·旧公寓客厅\n\n林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。\n\n林夏：我回来了。\n\n没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。\n\n第二场 夜晚·天台\n\n城市灯光在脚下铺开。林夏抱着纸箱走上天台，风把她的短发吹乱。\n\n她看见栏杆边站着一个人，脚步突然停住。\n\n那人慢慢转过身来。\n\n林夏：是你？\n\n纸箱从她手里滑落，在地上弹了一下。",
+    "rules": {
+      "revision": 1,
+      "profileId": "manual-text",
+      "targetShotIds": [
+        "shot-1e1d92f025d7",
+        "shot-8358ea40fd0a",
+        "shot-40f8c2e0083c"
+      ]
+    },
+    "shots": [
+      {
+        "id": "shot-1e1d92f025d7",
+        "revision": 1,
+        "title": "第一场｜林夏把钥匙插进锁孔，停了半秒才推开门。屋…",
+        "source": {
+          "quote": "林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。",
+          "start": 14,
+          "end": 54
+        },
+        "sceneLabel": "清晨·旧公寓客厅",
+        "fields": {
+          "subject": "林夏",
+          "action": "林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。",
+          "scene": "清晨·旧公寓客厅",
+          "framing": "中景",
+          "camera": "固定机位",
+          "lighting": "自然日光",
+          "style": "写实电影感",
+          "durationSec": 4,
+          "aspectRatio": "16:9",
+          "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+          "notes": ""
+        },
+        "lockedFields": [],
+        "checks": [
+          {
+            "id": "check-subject",
+            "label": "主体外观与剧本一致"
+          },
+          {
+            "id": "check-action",
+            "label": "动作/事件与剧本一致"
+          },
+          {
+            "id": "check-scene",
+            "label": "场景、光线与剧本氛围一致"
+          },
+          {
+            "id": "check-artifact",
+            "label": "画面无明显变形、穿模或水印"
+          }
+        ],
+        "status": "draft",
+        "history": [
+          {
+            "revision": 1,
+            "fields": {
+              "subject": "林夏",
+              "action": "林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。",
+              "scene": "清晨·旧公寓客厅",
+              "framing": "中景",
+              "camera": "固定机位",
+              "lighting": "自然日光",
+              "style": "写实电影感",
+              "durationSec": 4,
+              "aspectRatio": "16:9",
+              "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+              "notes": ""
+            },
+            "changedAt": "2026-12-01T00:00:00.000Z",
+            "reason": "拆镜生成"
+          }
+        ],
+        "referenceIds": []
+      },
+      {
+        "id": "shot-8358ea40fd0a",
+        "revision": 1,
+        "title": "第一场｜林夏开口说话，台词：「我回来了。」",
+        "source": {
+          "quote": "林夏：我回来了。",
+          "start": 56,
+          "end": 64
+        },
+        "sceneLabel": "清晨·旧公寓客厅",
+        "fields": {
+          "subject": "林夏",
+          "action": "林夏开口说话，台词：「我回来了。」",
+          "scene": "清晨·旧公寓客厅",
+          "framing": "近景",
+          "camera": "固定机位",
+          "lighting": "自然日光",
+          "style": "写实电影感",
+          "durationSec": 4,
+          "aspectRatio": "16:9",
+          "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+          "notes": ""
+        },
+        "lockedFields": [],
+        "checks": [
+          {
+            "id": "check-subject",
+            "label": "主体外观与剧本一致"
+          },
+          {
+            "id": "check-action",
+            "label": "动作/事件与剧本一致"
+          },
+          {
+            "id": "check-scene",
+            "label": "场景、光线与剧本氛围一致"
+          },
+          {
+            "id": "check-artifact",
+            "label": "画面无明显变形、穿模或水印"
+          }
+        ],
+        "status": "draft",
+        "history": [
+          {
+            "revision": 1,
+            "fields": {
+              "subject": "林夏",
+              "action": "林夏开口说话，台词：「我回来了。」",
+              "scene": "清晨·旧公寓客厅",
+              "framing": "近景",
+              "camera": "固定机位",
+              "lighting": "自然日光",
+              "style": "写实电影感",
+              "durationSec": 4,
+              "aspectRatio": "16:9",
+              "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+              "notes": ""
+            },
+            "changedAt": "2026-12-01T00:00:00.000Z",
+            "reason": "拆镜生成"
+          }
+        ],
+        "referenceIds": []
+      },
+      {
+        "id": "shot-40f8c2e0083c",
+        "revision": 1,
+        "title": "第一场｜没有人回答。她把背包放在沙发上，伸手擦掉…",
+        "source": {
+          "quote": "没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。",
+          "start": 66,
+          "end": 92
+        },
+        "sceneLabel": "清晨·旧公寓客厅",
+        "fields": {
+          "subject": "没有人回答",
+          "action": "没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。",
+          "scene": "清晨·旧公寓客厅",
+          "framing": "中景",
+          "camera": "固定机位",
+          "lighting": "自然日光",
+          "style": "写实电影感",
+          "durationSec": 4,
+          "aspectRatio": "16:9",
+          "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+          "notes": ""
+        },
+        "lockedFields": [],
+        "checks": [
+          {
+            "id": "check-subject",
+            "label": "主体外观与剧本一致"
+          },
+          {
+            "id": "check-action",
+            "label": "动作/事件与剧本一致"
+          },
+          {
+            "id": "check-scene",
+            "label": "场景、光线与剧本氛围一致"
+          },
+          {
+            "id": "check-artifact",
+            "label": "画面无明显变形、穿模或水印"
+          }
+        ],
+        "status": "draft",
+        "history": [
+          {
+            "revision": 1,
+            "fields": {
+              "subject": "没有人回答",
+              "action": "没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。",
+              "scene": "清晨·旧公寓客厅",
+              "framing": "中景",
+              "camera": "固定机位",
+              "lighting": "自然日光",
+              "style": "写实电影感",
+              "durationSec": 4,
+              "aspectRatio": "16:9",
+              "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+              "notes": ""
+            },
+            "changedAt": "2026-12-01T00:00:00.000Z",
+            "reason": "拆镜生成"
+          }
+        ],
+        "referenceIds": []
+      }
+    ],
+    "assets": [],
+    "attempts": [],
+    "reviews": [],
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z"
+  },
+  "registrations": [
+    {
+      "id": "attempt-fixture-01",
+      "shotId": "shot-1e1d92f025d7",
+      "arm": "A",
+      "expectedTake": 1,
+      "sample": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "attempt-fixture-02",
+      "shotId": "shot-1e1d92f025d7",
+      "arm": "B",
+      "expectedTake": 1,
+      "sample": {
+        "kind": "url",
+        "value": "https://example.invalid/frameforge-b-s1-t1.mp4"
+      }
+    },
+    {
+      "id": "attempt-fixture-03",
+      "shotId": "shot-1e1d92f025d7",
+      "arm": "B",
+      "expectedTake": 2,
+      "sample": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "attempt-fixture-04",
+      "shotId": "shot-8358ea40fd0a",
+      "arm": "A",
+      "expectedTake": 1,
+      "sample": {
+        "kind": "file",
+        "value": "fixture-a-s2-t1.placeholder.mp4"
+      }
+    },
+    {
+      "id": "attempt-fixture-05",
+      "shotId": "shot-8358ea40fd0a",
+      "arm": "B",
+      "expectedTake": 1,
+      "sample": {
+        "kind": "none"
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "attemptId": "attempt-fixture-01",
+      "blindId": "盲样-夹具-01",
+      "passes": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "attemptId": "attempt-fixture-02",
+      "blindId": "盲样-夹具-02",
+      "passes": [
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "attemptId": "attempt-fixture-03",
+      "blindId": "盲样-夹具-03",
+      "passes": [
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ]
+}
