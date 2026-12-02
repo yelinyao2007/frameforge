@@ -3,6 +3,8 @@
 记录日期：2026-12-02（Asia/Shanghai）
 记录范围：帧序工坊 FrameForge · Qoder 比赛版，从基线到可验收版本的实际实现、验证与提交。
 
+> 阅读说明：第 3–6 节保留当时的过程与路径（`src/lib`、`src/web`、`server`、`scripts/serve.mjs`），属于历史记录；`d62ee19` / `8aecc88` 之后目录已迁移为 `shared/`、`frontend/web/`、`backend/`、`frontend/serve.mjs`。当前能力、测试数与验证口径以第 7、8 节为准。
+
 ## 1. 来源、角色与基线
 
 - 任务来源：软件开发专家团·项目经理任务书「帧序工坊｜Qoder 比赛版」。
@@ -292,6 +294,8 @@ B = 1/1 = 100%（目标 3，noAttempt 2，未盲评 0）
 
 ### 4.8 前后端分离纵切：本地 API、文件持久化与页面保存队列
 
+> 历史时点：本节路径 `server/`、`src/web/`、`src/lib/` 在 `d62ee19` / `8aecc88` 后已迁移为 `backend/`、`frontend/web/`、`shared/`；本节验证数 52 也已被第 7、8 节取代。
+
 基线：`0b9a319`（已含 B1/B2 与 M1–M4）。本轮没有改写这些领域修复，只新增进程边界与持久化通道。
 
 实现：
@@ -335,7 +339,7 @@ in-app Browser 纵切（`http://127.0.0.1:4173/src/web/`）：
 localStorage：仅 frameforge.lastProjectId 与待迁移旧 key，没有新的项目正文
 ```
 
-限制：本会话的 in-app Browser 未提供可用的原生视口（`NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`），点击类操作无法执行。因此上述“输入剧本”使用 accessibility 值写入，“拆镜 / 单镜编辑”使用页面上下文 API 写入后刷新核对；完整按钮点击与表单保存仍需在可用视口或历史 headless Chrome 烟测环境中重跑。该限制不改变 API / 持久化测试结果，但不能替代完整 UI 点击验收。
+限制（历史记录）：本节会话中的 in-app Browser 未提供可用的原生视口（`NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`），当时只能通过 accessibility 写入与页面上下文 API 核对。该限制已被后续真实 Chrome E2E 补足：第 7 节起 `npm run test:e2e` 使用 CDP 完成点击、表单与刷新级验收，当前 E2E 为 4/4；不应再把该限制当作当前验收能力。
 
 ## 5. 提交记录
 
@@ -354,13 +358,20 @@ localStorage：仅 frameforge.lastProjectId 与待迁移旧 key，没有新的�
 | `74a88fd` | B1/B2：内容感知重拆、移除依赖清理、稳定预览 token 与页面防漂移；复现与复测见 4.6 |
 | `0b9a319` | M1–M4：严格导入校验、首抽分母、盲评隐私与 JSONL 口径；复现与复测见 4.7 |
 | `8da8a26` | 前后端分离纵切：本地 API、文件持久化、页面保存队列、迁移入口、API / 静态测试 |
+| `d62ee19` | 文档：前后端分离架构、API 契约与纵切验证 |
+| `8aecc88` | 目录分层：`backend/`、`frontend/`、`shared/`，旧 `/src/lib/` 兼容与真实浏览器 E2E |
+| `b02175b` | 真实案例元数据清单：只含相对路径、字节数与 SHA-256，不含媒体正文 |
+| `fdf162c` | 无预装 Chrome 准备、公开盲评链路夹具与真实案例状态说明 |
+| `97c57bc` | 历史候选 / provenance / 不透明媒体路由 / 盲评保存一致性 / 种子与 4 条 E2E；验证见第 8 节 |
 
 所有提交均为正常提交，未使用 amend / force push。远端核对见最终交付报告中的 `git fetch`、`git rev-parse`、`git ls-tree` 实际输出。
 
 ## 6. 未覆盖与风险
 
-- 未进行任何付费视频生成 / API 调用，也没有自动投递；仓库内没有真实视频样片。
-- 浏览器烟测使用本地临时脚本与 headless Chrome，不是 `npm test` 的一部分，未随仓库分发。
+> 本节保留早期风险口径；其中“没有浏览器自动验收”“in-app Browser 指针不可用”已被第 7、8 节的真实 Chrome E2E 取代。仓库仍不包含真实媒体正文，具体真实素材需由用户通过 `FRAMEFORGE_MEDIA_ROOT` 在本机验收。
+
+- 未进行任何付费视频生成 / API 调用，也没有自动投递；公开仓库没有真实视频样片，本地授权素材只按用户路径读取。
+- 早期浏览器烟测使用本地临时脚本与 headless Chrome，不是 `npm test` 的一部分；第 7 节起已有提交到仓库的 `test/e2e/` 真实 Chrome 验收。
 - 拆镜为启发式规则，复杂剧本可能需要人工调整；没有语义模型。
 - 重拆按归一化原文精确匹配与字符二元组相似度匹配，不做语义理解；大幅改写但语义相同的段落仍可能被视为移除 / 新增。
 - 完全重复的原文无法从内容区分，只能按区间距离和出现顺序消歧；这符合确定性要求，但不代表语义归属。
@@ -369,7 +380,7 @@ localStorage：仅 frameforge.lastProjectId 与待迁移旧 key，没有新的�
 - 本地 API 无鉴权，只适合绑定 `127.0.0.1` 的本机演示；未验证公网暴露、多用户或反向代理场景。
 - 文件锁是单进程内队列；同一数据目录不应同时由多个 API 进程写入。写入未做 fsync，极端断电仍可能丢最后一次写入。
 - 已有镜头时，未应用的剧本修改只保留在本页内存，刷新会丢失；这是避免 `source` 偏移失效的有意限制。
-- 当前 in-app Browser 指针视口不可用，纵切只完成启动、输入、刷新渲染与 API 写入/恢复核对，没有完成按钮点击级 UI 回归。历史 headless Chrome 烟测结果属于旧版本，不等同于本轮完整 UI 验证。
+- 早期 in-app Browser 会话的原生视口限制属于历史状态；当前真实 Chrome E2E 已完成点击、表单、冲突、离线重试与历史候选盲评验收。
 - 模型输入调研中，Runway Gen-4 指南本次返回 403、Veo 文档抓取失败；相关参数与能力结论仍待人工复核，且未做付费生成验证。
 
 ## 7. 工程整改：目录分层、测试分组与真实浏览器 E2E
@@ -394,7 +405,9 @@ localStorage：仅 frameforge.lastProjectId 与待迁移旧 key，没有新的�
 - “重试连接”先请求 `/api/health`，成功后重放上次失败写入，而不是调用 `bootstrap()` 丢弃本地编辑；
 - 项目 PUT、镜头保存、覆盖保存与重抽失败均登记对应重试动作。
 
-### 7.3 测试分组
+### 7.3 测试分组（历史时点）
+
+下表是 `8da8a26` / `d62ee19` 时点的旧数；`fdf162c` 为 29 / 7 / 19 = 55，当前最终数为 33 / 9 / 22 = 64，见 8.5。
 
 | 命令 | 通过数 |
 | --- | --- |
@@ -410,7 +423,7 @@ localStorage：仅 frameforge.lastProjectId 与待迁移旧 key，没有新的�
 
 `test/e2e/` 为零依赖 Chrome DevTools Protocol 实现：系统 Chrome/Chromium + Node 全局 `WebSocket`，`CHROME_PATH` 可覆盖，不使用 Playwright/Puppeteer。每个场景使用临时数据目录、系统分配端口与临时浏览器 profile；失败时把截图、DOM、页面日志写入 `test-results/`。
 
-实际运行：
+实际运行（`fdf162c` 时点；当前 4/4 见 8.5）：
 
 ```text
 npm run test:e2e
@@ -427,3 +440,92 @@ tests 3 / pass 3 / fail 0
 ### 7.5 CI
 
 `.github/workflows/ci.yml`：Ubuntu + Node 22 + `npm ci` + `browser-actions/setup-chrome`；用 `RUNNER_TEMP` 数据目录与独立端口启动 API / 静态前端，轮询 `/api/health` 与 `/src/web/`；依次运行 unit、integration、regression、e2e；失败上传 `test-results/` 与 API / 前端日志；`always()` 停止后台进程。运行依赖仍为零（仅测试由 CI 安装 Chrome）。
+
+## 8. 冲奖审查后的整改：历史候选、真实素材播放与盲评保存一致性
+
+基线：`fdf162c`（审查时 `npm test` 55/55、E2E 3/3；`harness/scoring-example.json` 复算为 A 组首抽 1/2 = 50%、B 组 1/3 = 33.3%，该样例为人工构造，不代表真实素材效果）。审查确认三项阻塞：真实案例闭环不存在、历史候选无法表达、盲评在镜头 checks 变更后会确定丢失数据。
+
+整改顺序按“历史候选可播放、可盲评、可揭晓、可恢复 + 盲评保存不丢数据”执行；未调用付费生成、未上传/下载媒体、未修改 `harness/real-case/manifest.json` 的原始事实。
+
+### 8.1 盲评保存一致性（P1-4）
+
+先在回归测试中复现失败：B 组登记时冻结 `packetSnapshot.checks`，随后修改 `shot.checks`，按冻结快照提交。修复前实际错误：
+
+```text
+✖ 盲评保存：镜头 checks 变更后，按 attempt 的冻结快照提交仍可规范化保存
+Error [ProjectValidationError]: 项目数据校验失败（5 项）：
+reviews[0].items[0].checkId 不在该 attempt 所属镜头的 checks 中
+……
+缺少 check：new-check
+```
+
+根因：`shared/review.js` 按冻结快照生成 review，但 `shared/model.js::normalizeReview` 只按当前 `shot.checks` 校验；页面在 `submitReview` 后立刻 toast 并推进，没有等待服务端保存，因此界面显示“已记录”而磁盘实际无法写入。
+
+修复：
+
+- `shared/model.js`：review 校验优先使用 `attempt.packetSnapshot.checks`；仅在没有冻结快照（旧 attempt）时回退当前 `shot.checks`。`model.js` 仍不 import `review.js`。
+- `frontend/web/app.js`：`handleBlindSubmit` 改为 async，先计算 review，再 `await persist({ quiet: true })`；服务端保存成功后才 toast“已保存”并推进。失败时恢复上一份 `state.project`、保留当前卡片与填写内容、重新启用提交按钮；`blindSubmitting` 防止重复提交。
+- `test/regression/blind-review-save.test.js`：覆盖冻结快照路径与旧 attempt 回退路径，并在提交后重新 normalize / 读取，确认 review 仍存在。
+
+### 8.2 历史候选与生成证据（P0-2 / P0-3）
+
+- `Attempt` 新增可选 `attemptMode: "ab" | "historical"`，缺省为 `ab`，旧项目无需迁移。
+- `historical` 必须提供非空 `candidateLabel`，`arm/take` 必须为空；不生成 packet 快照，不参与 take 编号冲突检查，也不进入首抽分母。
+- `provenance` 支持 `kind: "generated" | "historical" | "input-only" | "unknown"`、`hasGenerationRecord` 及可选 `experimentId/model/modelVersion/seed/runId/budget/actualCost/generationOrder/generatedAt/note`。旧 attempt 缺省为 `unknown + false`；不推断、不补造生成记录。
+- `registerAttempt` 支持历史候选；A/B 登记、take 递增与 packet 快照行为保持不变。项目导出、评分 bundle、JSONL meta 与 review 行均包含 `attemptMode/candidateLabel/provenance`。
+- `computeMetrics`：`byArm` 与 `combined` 只统计 `attemptMode = "ab"`；新增 `historical: { candidates, reviewed, hits, misses, unreviewed }` 与 `historicalNote`。页面显示“历史候选（不计首抽）”卡片；独立 `scripts/score.mjs` 使用同一口径，空 arm/take 不报错、不进入 A/B 分母。
+- 盲评队列只暴露 `blindId/attemptId/shot/checks/sampleKind`，不暴露 `arm/take/candidateLabel/provenance`、文件名或 URL；揭晓后才显示中性标签、来源与“无生成记录”。
+- 新增 `test/unit/historical.test.js`、`test/regression/historical-cli.test.js`，覆盖旧 A/B 兼容、历史候选登记 / 隐私、AB 指标隔离、项目 JSON / bundle / JSONL / CLI 四路口径。
+
+### 8.3 本地媒体播放（P0-1）
+
+- `backend/main.mjs` 新增 `GET|HEAD /api/media/:attemptId`；只接受不透明 attempt id，经 `ProjectStore.findAttempt` 反查，只有 `sample.kind = "file"` 可读。
+- `sample.value` 只按相对 `FRAMEFORGE_MEDIA_ROOT` 的路径解析；拒绝空段、`.`、`..`、绝对路径、盘符、UNC、NUL；对根与目标做 `realpath` 包含检查，防 symlink 逃逸。
+- 只服务已知视频 / 图片扩展名；未知扩展名返回 404，避免素材根目录里的剧本或提示词被当作二进制读取。
+- 支持单段 `Range`（`start-end`、`start-`、`-suffix`）、`206`、`Accept-Ranges`、`Content-Range`、`Content-Length`、`416`、`HEAD` 与 CORS；使用 `createReadStream` 流式读取。
+- 未配置根目录返回 503 `media_root_unconfigured`；根目录不可读返回 503 `media_root_unavailable`；响应不暴露项目名、arm、take 或文件名。
+- `frontend/web/api.js` 增加 `mediaUrl(attemptId)`；盲评卡片对 file 样片使用 `<video controls preload="metadata">`，URL 样片盲评期不显示原地址也不提供打开按钮。
+- `test/integration/media.test.js` 用临时素材根与自写假字节覆盖 200 / 三种 Range / 206 / 416 / HEAD / 缺失 / 越界 / 文本文件 / 未配置；仓库不加入任何真实媒体。
+
+### 8.4 真实案例与公开兜底种子
+
+- `scripts/seed-real-case.mjs`（`npm run seed:real`）：读取 `harness/real-case/manifest.json` 的相对路径、字节偏移与 SHA-256，在运行时从本机 `FRAMEFORGE_MEDIA_ROOT` 切片段 4 文本并校验哈希；只把文本写入 `.data`，不打印正文。两个候选 `04.mp4`、`4-1.mp4` 以 `attemptMode = "historical"`、`arm/take = null`、中性标签“历史候选 1/2”“历史候选 2/2”登记，`provenance` 固定为 `historical + hasGenerationRecord=false`。默认拒绝覆盖，`-- --replace` 才重建；只 stat 视频文件大小，不读取、哈希或复制视频正文。
+- `scripts/seed-demo.mjs`（`npm run seed:demo`）：基于已提交的 `test/fixtures/review-flow.json` 生成“公开合成夹具 · 非真实生成（盲评演示）”，无本地路径，file 样片转 `none`，明确不声称效果提升。
+- 两个种子都经共享 `normalizeProject` 与 `ProjectStore` 写入 `.data`；输出项目 id、入口 `?project=...`、模式与警告。
+- 新增 `docs/demo.md` 的两分钟路径（真实本地素材 / 无素材合成兜底），README 与 harness 文档补充媒体路由、历史候选和失败处理。
+
+### 8.5 最终验证（本机实测）
+
+环境：Node.js v24.16.0、Windows x64、Google Chrome 158.0.8127.89。
+
+```text
+npm run test:unit        -> tests 33 / pass 33 / fail 0
+npm run test:integration -> tests 9 / pass 9 / fail 0
+npm run test:regression  -> tests 22 / pass 22 / fail 0
+npm test                 -> tests 64 / pass 64 / fail 0 / duration_ms 336.55
+npm run test:e2e         -> tests 4 / pass 4 / fail 0 / duration_ms 8461.8291
+node test/e2e/assert-run.mjs .tmp/e2e-final.log
+                         -> E2E 断言通过：4 个用例全部执行，tests 4 / pass 4 / fail 0
+node scripts/score.mjs harness/scoring-example.json
+                         -> A 1/2 = 50%（noAttempt=1）；B 1/3 = 33.3%（未盲评=1）；合并仅 A/B
+```
+
+第 4 条 E2E 为“历史候选可播放、盲评保存、揭晓与刷新恢复”，使用临时素材根与自写假 MP4 字节（不读取真实素材）：断言盲评期不泄露标签 / 来源 / 文件名，媒体地址为不透明 `/api/media/:attemptId`，页面 Range 返回 206，直接请求返回 `Accept-Ranges` 与 `Content-Range`；全部通过后先写入服务端再推进；揭晓显示中性标签、“历史素材”和“无生成记录”；刷新后 1 条评审与 2 条历史候选仍恢复，页面无异常。截图：`test-results/historical-candidate-reveal.png`。
+
+`seed:real` 临时素材目录 + 临时数据目录实际验证（不提交、不读取真实视频）：
+
+```text
+{"revision":1,"shots":1,"attempts":2,"modes":["historical","historical"],"arms":[null,null],"labels":["历史候选 1/2","历史候选 2/2"],"provenance":[["historical",false],["historical",false]]}
+{"status":206,"range":"bytes 2-9/24","bytes":8,"body":"ke-mp4-f"}
+```
+
+同一临时目录再次执行未带 `--replace` 退出码 1，并提示项目已存在；附加 `--replace` 后重建成功。`seed:demo` 实际输出包含项目 id、入口与“公开合成夹具，不是真实生成；不声称任何效果提升”的警告。
+
+### 8.6 状态更正、限制与下一轮保留
+
+- 本轮实现与验证已落到本地提交 `97c57bc`（未 push）；本文件随后单独提交记录该哈希。
+- 当前目录与测试口径以本节为准：`shared/`、`backend/`、`frontend/`、`scripts/`；`33 / 9 / 22 = 64`，E2E `4/4`。
+- 历史状态：第 4.8 节 `server/`、`src/web/`、`src/lib/` 路径与 52 项测试是 `8da8a26` 时点；`fdf162c` 为 29 / 7 / 19 = 55、E2E 3/3；第 7.3 节旧表保留用于追溯。
+- 历史状态：第 4.8 节 in-app Browser `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE` 是当时会话限制，不代表当前能力；当前由真实 Chrome E2E 完成点击级验收。
+- 本轮未纳入自动化：真实 `04.mp4` / `4-1.mp4` 的具体编码与逐帧播放。公开仓库不允许提交媒体，CI / 测试只用假字节验证路由与页面接入；真实文件需由用户设置 `FRAMEFORGE_MEDIA_ROOT` 后在本机按 `docs/demo.md` 验收。该限制不改变历史候选可播放链路的代码与测试结论。
+- 仍不调用付费生成、不自动投递、不声称任何效果提升；本轮没有真实生成记录，也未补造。
