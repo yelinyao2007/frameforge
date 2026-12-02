@@ -14,6 +14,7 @@
 
 | 路径 | 作用 |
 | --- | --- |
+| `harness/contract.md` | 项目 / 镜头 / packet / 样例 / 盲评 / 评分数据字段契约 |
 | `harness/experiment.freeze.json` | 冻结实验配置：目标镜头、checks、A/B 登记顺序、预算 0、验收口径 |
 | `harness/sample-script.md` | 样例剧本纯文本，可直接粘贴到页面 |
 | `harness/sample-project.json` | 已拆好 8 镜、目标镜头为 3 个的样例项目，可直接导入页面 |
