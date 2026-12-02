@@ -94,6 +94,27 @@ export class ProjectStore {
     return { project: clone(entry.project), revision: entry.revision };
   }
 
+  /**
+   * 媒体路由只持有不透明 attemptId；按全局 attempt id 定位所属项目。
+   * 返回副本，避免调用方修改内存中的权威项目。
+   */
+  findAttempt(attemptId) {
+    if (typeof attemptId !== 'string' || !attemptId) {
+      return null;
+    }
+    for (const entry of this.entries.values()) {
+      const attempt = entry.project.attempts.find((item) => item.id === attemptId);
+      if (attempt) {
+        return {
+          project: clone(entry.project),
+          attempt: clone(attempt),
+          revision: entry.revision
+        };
+      }
+    }
+    return null;
+  }
+
   async create(project) {
     return this.#withLock(project.id, async () => {
       if (this.entries.has(project.id)) {

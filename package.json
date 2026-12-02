@@ -15,7 +15,9 @@
     "test:regression": "node --test \"test/regression/*.test.js\"",
     "test:e2e": "node --test \"test/e2e/*.test.js\"",
     "test:e2e:prepare": "node test/e2e/prepare-chrome.mjs",
-    "score": "node scripts/score.mjs"
+    "score": "node scripts/score.mjs",
+    "seed:real": "node scripts/seed-real-case.mjs",
+    "seed:demo": "node scripts/seed-demo.mjs"
   },
   "engines": {
     "node": ">=20"

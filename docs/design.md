@@ -132,18 +132,33 @@ test/{unit,integration,regression,e2e}/  node --test
 {
   "id": "attempt-…",
   "shotId": "shot-…",
+  "attemptMode": "ab",
   "arm": "A",
   "take": 1,
+  "candidateLabel": "可选；历史候选必填",
   "source": "登记时固化的实际输入",
   "sample": { "kind": "none" },
+  "provenance": {
+    "kind": "generated",
+    "hasGenerationRecord": true,
+    "experimentId": "可选",
+    "model": "可选",
+    "modelVersion": "可选",
+    "seed": "可选",
+    "runId": "可选",
+    "generationOrder": 1,
+    "note": "可选"
+  },
   "packetSnapshot": {},
   "createdAt": "ISO"
 }
 ```
 
-- `arm` 只能是 `A` 或 `B`；同镜同组 take 不可重复。
-- A 组 source 为整本剧本原文；B 组 source 为 packet prompt，并冻结 packetSnapshot。
-- `sample.kind` 为 `none | url | file`；样片只做引用，不上传、不自动打开、不下载。
+- `attemptMode` 为 `ab | historical`；旧项目缺省按 `ab` 读取。
+- `ab`：`arm` 只能是 `A` 或 `B`，`take` 为大于等于 1 的整数；同镜同组 take 不可重复。A 组 source 为整本剧本原文；B 组 source 为 packet prompt，并冻结 packetSnapshot。
+- `historical`：`arm` / `take` 必须为空，`candidateLabel` 必填且中性（如“历史候选 1/2”）；不进入首抽与 A/B 合并指标，不要求 packetSnapshot。
+- `provenance.kind` 为 `generated | historical | input-only | unknown`；旧 attempt 缺省为 `unknown + hasGenerationRecord=false`。`seed` 可为字符串或数字，`generationOrder` 为正整数；不得伪造生成记录。
+- `sample.kind` 为 `none | url | file`；样片只做引用，不上传、不自动打开、不下载。`file` 值必须是相对于 `FRAMEFORGE_MEDIA_ROOT` 的路径，由媒体路由按不透明 attempt id 读取。
 
 ### Review
 
@@ -227,16 +242,18 @@ splitScript(scriptText, { now })
 
 ### 登记
 
-- 默认 take 由同镜同组最大 take + 1 得出；可手填，但重复会被拒绝。
+- AB 默认 take 由同镜同组最大 take + 1 得出；可手填，但重复会被拒绝。
 - A 组 source 读取整本剧本；B 组 source 读取 packet prompt，并保存 packetSnapshot。
+- 历史候选使用 `attemptMode = historical`，无 arm/take，必须提供中性 `candidateLabel`；它可与 AB 同镜共存，但不参与 take 编号。
 - 无样片也可登记，`sample.kind = none` 表示只做输入对照。
 
 ### 盲评
 
-- `buildBlindQueue` 只包含未评审 attempt；用种子洗牌；返回项只含 `blindId / attemptId / shotId / shotTitle / sampleKind / checks`，不含 arm、take、样片值或 packet。
-- 盲评卡片只显示中性样片状态（「无样片（仅输入对照）」「URL 样片已登记」「本地样片已登记」）；URL 通过无 `href` 的「打开样片」按钮触发，处理器按 `attemptId` 回查项目并再次校验 `http/https`，不在可见文本或链接属性中暴露 URL。
+- `buildBlindQueue` 只包含未评审 attempt；用种子洗牌；返回项只含 `blindId / attemptId / shotId / shotTitle / sampleKind / checks`，不含 arm、take、candidateLabel、provenance、样片值或 packet。
+- 盲评卡片只显示中性样片状态（「无样片（仅输入对照）」「URL 样片已登记」「本地授权样片经不透明媒体路由读取」）；URL 在盲评期不写入可见文本、`href` 或按钮，无法直接打开；文件样片使用 `<video>` 指向 `/api/media/:attemptId`。
 - 页面批次进行时临时隐藏样片登记表、统计与揭晓区，避免从其他区域反推组别；提交最后一条后恢复。
-- 提交校验：attempt 存在、未被评审、items 与镜头 checks 完全一致；`overall = items.every(pass)`。
+- 提交校验：attempt 存在、未被评审、items 与该 attempt 的冻结 `packetSnapshot.checks`（优先）或当前镜头 checks 完全一致；`overall = items.every(pass)`。冻结 checks 与当前镜头 checks 不一致时，仍按登记时的快照校验与保存，避免盲评结果因镜头后续编辑而丢失。
+- 盲评提交先得到新的内存项目，再等待服务端 `PUT` 成功；成功后提示“已保存”并推进。保存失败时恢复提交前的内存项目、保留当前卡片并允许重试，绝不提前提示“已记录”。
 - 「稍后继续」丢弃未提交填写；下次重新洗牌。所有盲评结果仍保留 blindId，便于导出审计。
 
 ### 指标
@@ -255,12 +272,15 @@ splitScript(scriptText, { now })
 - 另报告：
   - 全部尝试命中数 = 该组所有已评 attempt 中 hit 数；
   - 至少一次命中的镜头数 = 该组在目标镜头中至少有一条 hit attempt 的镜头数。
-- `computeMetrics` 在页面使用；`scripts/score.mjs` 独立实现同一口径，用于交叉核对。
+- `byArm` 与 `combined` 只统计 `attemptMode = "ab"`；`historical` attempt 的 arm/take 为空，不进入任何 AB 首抽或合并分母。
+- 单独输出 `historical: { candidates, reviewed, hits, misses, unreviewed }`；页面标注“历史候选（不计首抽）”，并显示固定说明 `historicalNote`。
+- `computeMetrics` 在页面使用；`scripts/score.mjs` 独立实现同一口径，用于交叉核对；JSONL meta / review 行与评分 bundle 都保留 `attemptMode / candidateLabel / provenance / arm / take`。
 - 小样本提示固定输出，不进行显著性推断。
 
 ## 9. 存储、导入与导出
 
 - 项目正文只经本地 API 读写，服务端以 `.data/projects/<id>.json` 为唯一权威；默认目录可用 `FRAMEFORGE_DATA_DIR` 覆盖。每次写入使用临时文件 + `rename`，每个项目串行写入。
+- 本地文件样片由 `backend/main.mjs` 的 `GET|HEAD /api/media/:attemptId` 提供：按 attempt id 查项目，`sample.value` 相对 `FRAMEFORGE_MEDIA_ROOT` 解析，realpath 校验根目录包含关系，只服务已知媒体扩展名；支持单段 Range、206、416、HEAD，流式读取。未配置根目录返回 503，越界 / 缺失 / 文本文件返回 404，路由不显示文件名、组别或 take。
 - 页面启动先请求 API 项目列表，取最近项目或由 API 创建空白项目；API 不可用时显式显示“API 未连接”，不回退 localStorage。
 - localStorage 只保存 `frameforge.lastProjectId`；旧 key `frameforge.project.v1` 只用于“迁移本机旧项目”读取，导入成功后才删除。
 - 页面写操作通过串行保存队列发送：专用接口用于初始拆镜、单镜保存、重抽，其余写操作走 `PUT /api/projects/:id`。每次写入携带服务端项目 revision；409 时拒绝覆盖并提示重新加载。
@@ -289,11 +309,14 @@ splitScript(scriptText, { now })
 
 ## 11. 测试
 
-- `npm test`（unit + integration + regression）55 项，覆盖：
+- `npm test`（unit + integration + regression）64 项，覆盖：
   - 拆镜：空输入、场标题、偏移一致性、重复文本、长动作、对白主体、确定性；
   - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认、盲评后 checks 锁定；
   - packet：完整性、资产过滤、警告、rulesRevision；
   - 样片与盲评：B 快照、take 递增、盲评洗牌 / 隐藏、队列不泄露 URL / 文件名 / take / 组别、hit / duplicate、手工指标、导出；
+  - 历史候选：旧 AB 兼容、历史登记约束、队列隐私、historical 桶不进 AB 分母、bundle / JSONL / CLI 一致；
+  - 盲评保存：镜头 checks 事后变更时按 attempt 冻结快照提交仍可保存；无快照的旧 attempt 回退当前 checks；
+  - 媒体路由：临时素材根与自写假字节，200 / 206 三种 Range / 416 / HEAD / CORS、缺失 / 越界 / 文本文件 404、未配置 503；
   - 导入校验：往返、非法 JSON / schema、重复 ID / 未知引用、五类非法 review / source / reference 形态、错误路径；
   - 独立脚本：手工期望、bundle、meta JSONL、旧格式 JSONL、项目 JSON 四路口径一致性、JSONL 引用与坏行报错；
   - 公开夹具链路：从 `test/fixtures/review-flow.json` 登记 A/B attempts，校验 take 递增与重复拒绝、盲评队列隐私，完成盲评后导出 bundle / JSONL，并用独立 `score.mjs` 复算分母、命中、noAttempt 与 unreviewed；
@@ -301,12 +324,13 @@ splitScript(scriptText, { now })
   - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值、模板 meta 行；
   - API / 存储：临时目录与随机端口上的健康检查、创建、拆镜、镜头编辑 / 锁定、GET / 列表一致、关闭重启恢复、项目与镜头 revision 冲突、导入 id 冲突、评分一致、错误码 / 405 / 非法 JSON / CORS；
   - 静态边界：`/src/web/`、`/shared/` 映射与 `/src/lib/` 旧路径兼容；拒绝 `.data`、`backend`、`test`、`harness`、`.git`、`package.json` 与 `/api`。
-- `npm run test:e2e` 3 项，使用系统 Chrome/Chromium + CDP（不引入 Playwright/Puppeteer）：
+- `npm run test:e2e` 4 项，使用系统 Chrome/Chromium + CDP（不引入 Playwright/Puppeteer）：
   - 载入样例 → 拆镜 → 锁定 subject、设置 framing 近景 → 保存 → 刷新后断言锁与景别保留；
   - 双标签：A 保存后 B 用旧 revision 保存，出现明确冲突状态，服务端保留 A 的值且版本不推进；
-  - 页面已加载后关闭 API，保存显示“API 未连接”；同一端口/数据目录恢复后点击重试成功写入。
+  - 页面已加载后关闭 API，保存显示“API 未连接”；同一端口/数据目录恢复后点击重试成功写入；
+  - 导入含 2 条历史候选的项目，通过不透明媒体路由播放并请求 Range；盲评期不泄露标签 / 来源 / 文件名，全部通过后服务端先保存再推进；揭晓显示中性标签与“无生成记录”，刷新后评审与统计仍恢复。
 - 无预装 Chrome 时可用 `npm run test:e2e:prepare` 复用本机浏览器，或用固定版本 `@puppeteer/browsers@3.3.0` 下载 Chrome for Testing 到 `.cache/chrome/`（不提交）；`CHROME_PATH` 始终优先。
-- E2E 失败时把截图、DOM、页面日志写入 `test-results/`；CI 校验 `CHROME_PATH` 存在且可执行、保存完整 E2E 日志，并显式断言 tests 3 / pass 3 / fail 0，失败时上传证据。
+- E2E 失败时把截图、DOM、页面日志写入 `test-results/`；CI 校验 `CHROME_PATH` 存在且可执行、保存完整 E2E 日志，并显式断言 tests 4 / pass 4 / fail 0，失败时上传证据。
 
 ## 12. 关键取舍
 
@@ -335,4 +359,5 @@ splitScript(scriptText, { now })
 - 文件写入使用 rename 原子替换，但未实现 fsync；极端断电场景仍可能丢失最后一次成功响应前的写入。
 - 已有镜头时，未应用的剧本修改只在本页内存中，刷新会丢失；页面会明确提示并通过重拆流程写入。
 - 真实浏览器 E2E 依赖本机 Chrome / Chromium，由 `npm run test:e2e` 单独运行，不计入无浏览器的 `npm test`；找不到浏览器时明确报错，可用 `npm run test:e2e:prepare` 下载到 `.cache/chrome/`。
-- 不包含真实付费跑批，因此仓库内没有真实视频样片；可用 `sample.kind = none` 完成输入侧对照与流程验收。
+- 不包含真实付费跑批，因此仓库内没有可公开分发的真实视频样片；本地授权素材通过 `FRAMEFORGE_MEDIA_ROOT` 接入，其他场景可用 `sample.kind = none` 完成输入侧对照与流程验收。
+- 媒体路由是本机演示能力，无鉴权；只应把根目录指向已授权素材，不应指向用户主目录或其他敏感目录。浏览器实际能否解码取决于本地视频编码与浏览器支持（H.264/AAC 的 MP4 兼容性最好）。

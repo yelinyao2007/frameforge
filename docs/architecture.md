@@ -13,8 +13,10 @@
 backend/main.mjs  (API，默认 127.0.0.1:8787)
   ├─ 导入 shared/model.js / split.js / editing.js / review.js
   ├─ 校验、命令执行、revision、评分均以服务端结果为准
-  └─ backend/store.mjs
-        └─ .data/projects/<encodeURIComponent(project-id)>.json
+  ├─ backend/store.mjs
+  │     └─ .data/projects/<encodeURIComponent(project-id)>.json
+  └─ GET|HEAD /api/media/:attemptId
+        └─ 只读 FRAMEFORGE_MEDIA_ROOT 内的已登记媒体（Range / 206）
 
 frontend/serve.mjs  (静态前端，默认 127.0.0.1:4173)
   └─ 只读 frontend/web/ 与 shared/ 白名单；/src/lib/ 仅作旧路径兼容；
@@ -63,6 +65,15 @@ frontend/serve.mjs  (静态前端，默认 127.0.0.1:4173)
 - 启动时扫描目录，读取并重新归一化项目；损坏文件跳过并打印警告，不影响其他项目。
 - `.data/` 已加入 `.gitignore`，不进入提交。
 
+## 3.1 本地媒体读取
+
+- `FRAMEFORGE_MEDIA_ROOT` 是唯一允许读取的素材根目录；未配置时 `GET|HEAD /api/media/:attemptId` 返回 503。
+- 路由只接受不透明 attempt id，在 `ProjectStore` 中反查 attempt；只有 `sample.kind = file` 可读。
+- `sample.value` 按相对路径解析，拒绝绝对路径、盘符、UNC、空段、`.`、`..` 与 NUL；解析后对根目录与目标都做 `realpath` 并检查包含关系，防止 symlink 逃逸。
+- 只服务已知媒体扩展名；文本正文等未知扩展名返回 404，避免素材根目录中的剧本 / 提示词被当作二进制流读取。
+- 支持单段 Range（`start-end`、`start-`、`-suffix`）、`206`、`416`、`HEAD`、`Accept-Ranges` 与 `Content-Range`；文件通过 `createReadStream` 流式读取，不整文件载入内存。
+- 响应不包含项目名、arm、take 或文件名。
+
 ## 4. 并发与 revision
 
 有两层 revision：
@@ -102,7 +113,7 @@ frontend/serve.mjs  (静态前端，默认 127.0.0.1:4173)
 - 本地演示无鉴权，不假设多用户。
 - CORS 默认只允许 `http://127.0.0.1:4173` 与 `http://localhost:4173`；可用 `FRAMEFORGE_CORS_ORIGINS` 逗号分隔扩展。允许列表外的 Origin 返回 403。
 - 静态服务器仅允许 `frontend/web/` 与 `shared/` 下的规范化路径，并保留 `/src/lib/` 旧路径映射；拒绝 `.data`、`backend`、`test`、`harness`、`.git`、`package.json` 与 `/api/*`。
-- 不调用付费视频、转写或托管 API；样片仍由用户自行登记引用，不上传、不读取视频文件。
+- 不调用付费视频、转写或托管 API；样片仍由用户自行登记引用，不上传、不下载。`file` 样片只在本机盲评播放时经不透明媒体路由从 `FRAMEFORGE_MEDIA_ROOT` 读取，且仅限已登记 attempt 与已知媒体扩展名。
 
 ## 7. 旧数据迁移
 
@@ -142,15 +153,15 @@ npm run web   # 终端 B
 
 | 命令 | 目录 | 浏览器 | 内容 |
 | --- | --- | --- | --- |
-| `npm run test:unit` | `test/unit/` | 否 | 拆镜、编辑、重抽、packet、盲评、harness、导入校验 |
-| `npm run test:integration` | `test/integration/` | 否 | API 契约与持久化、静态白名单、`/src/web/`、`/shared/`、旧 `/src/lib/` 与根路径 302 |
-| `npm run test:regression` | `test/regression/` | 否 | 项目 JSON 往返、重拆、独立评分脚本 |
+| `npm run test:unit` | `test/unit/` | 否 | 拆镜、编辑、重抽、packet、盲评、历史候选、harness、导入校验 |
+| `npm run test:integration` | `test/integration/` | 否 | API 契约与持久化、静态白名单、`/src/web/`、`/shared/`、旧 `/src/lib/`、根路径 302、媒体 Range |
+| `npm run test:regression` | `test/regression/` | 否 | 项目 JSON 往返、重拆、盲评稳定保存、独立评分脚本 |
 | `npm test` | 上述三组 | 否 | unit + integration + regression |
-| `npm run test:e2e` | `test/e2e/` | 是 | 系统 Chrome/Chromium + CDP：持久化、双标签冲突、API 离线与重试 |
+| `npm run test:e2e` | `test/e2e/` | 是 | 系统 Chrome/Chromium + CDP：持久化、双标签冲突、API 离线与重试、历史候选媒体播放 / 盲评揭晓 |
 
 - E2E 不依赖 Playwright/Puppeteer；用临时端口、临时数据目录启动 `backend/main.mjs` 与 `frontend/serve.mjs`，通过 `Page.addScriptToEvaluateOnNewDocument` 注入 `FRAMEFORGE_API_BASE`。
 - 无预装浏览器时用 `npm run test:e2e:prepare`：默认复用 `CHROME_PATH` / 系统 Chrome，否则用固定版本 `@puppeteer/browsers@3.3.0` 下载 Chrome for Testing 到 `.cache/chrome/`（已忽略，不提交），stdout 输出可直接导出的路径。
 - 失败时把截图、DOM 与页面日志写到 `test-results/`（已忽略，不提交）；CI 在失败时上传 `test-results/` 与服务日志。
-- `.github/workflows/ci.yml` 在 Ubuntu 上安装 Node 22 与 Chrome，先校验 `CHROME_PATH` 存在且可执行并打印版本；用 `RUNNER_TEMP` 数据目录启动 API/静态服务并轮询 `/api/health` 与 `/src/web/`，依次运行四组测试，保存 E2E 完整日志并断言 tests 3 / pass 3 / fail 0，`always()` 清理后台进程。
+- `.github/workflows/ci.yml` 在 Ubuntu 上安装 Node 22 与 Chrome，先校验 `CHROME_PATH` 存在且可执行并打印版本；用 `RUNNER_TEMP` 数据目录启动 API/静态服务并轮询 `/api/health` 与 `/src/web/`，依次运行四组测试，保存 E2E 完整日志并断言 tests 4 / pass 4 / fail 0，`always()` 清理后台进程。
 
 本轮实际验证命令与结果见 `docs/qoder-development-log.md`。

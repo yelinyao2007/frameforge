@@ -97,7 +97,7 @@ jobs:
           set -o pipefail
           npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/e2e.log"
 
-      - name: Assert E2E executed 3 cases
+      - name: Assert E2E executed 4 cases
         run: node test/e2e/assert-run.mjs "$RUNNER_TEMP/e2e.log"
 
       - name: Upload failure evidence

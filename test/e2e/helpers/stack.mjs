@@ -32,13 +32,14 @@ export async function waitUntil(check, { timeoutMs = 15000, intervalMs = 100, de
 }
 
 export class E2EStack {
-  constructor({ frontendServer, frontendUrl, origin, dataDir, api, apiPort }) {
+  constructor({ frontendServer, frontendUrl, origin, dataDir, api, apiPort, mediaRoot }) {
     this.frontendServer = frontendServer;
     this.frontendUrl = frontendUrl;
     this.origin = origin;
     this.dataDir = dataDir;
     this.api = api;
     this.apiPort = apiPort;
+    this.mediaRoot = mediaRoot;
     this.closed = false;
     this.frontendClosed = false;
   }
@@ -64,7 +65,8 @@ export class E2EStack {
     this.api = await startApiServer({
       dataDir: this.dataDir,
       port: this.apiPort,
-      corsOrigins: [this.origin]
+      corsOrigins: [this.origin],
+      mediaRoot: this.mediaRoot
     });
     await this.waitForApi();
     return this.api;
@@ -110,7 +112,7 @@ export class E2EStack {
   }
 }
 
-export async function startStack() {
+export async function startStack({ mediaRoot = null } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'frameforge-e2e-data-'));
   const frontendServer = await startStaticServer(0);
   const frontendPort = frontendServer.address().port;
@@ -121,7 +123,8 @@ export async function startStack() {
     api = await startApiServer({
       dataDir,
       port: 0,
-      corsOrigins: [origin]
+      corsOrigins: [origin],
+      mediaRoot
     });
   } catch (error) {
     await new Promise((resolvePromise) => frontendServer.close(resolvePromise));
@@ -134,7 +137,8 @@ export async function startStack() {
     origin,
     dataDir,
     api,
-    apiPort: api.port
+    apiPort: api.port,
+    mediaRoot
   });
   await stack.waitForApi();
   return stack;

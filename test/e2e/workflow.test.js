@@ -2,12 +2,16 @@
  * 真实浏览器 E2E：
  * 1. 保存后刷新，锁定 subject 与 framing 持久化；
  * 2. 双标签旧 revision 保存被拒绝，服务端保留新值；
- * 3. 页面已加载后 API 离线，保存明确失败；恢复后重试成功。
+ * 3. 页面已加载后 API 离线，保存明确失败；恢复后重试成功；
+ * 4. 历史候选经不透明媒体路由播放、盲评保存、揭晓与刷新恢复。
  *
  * 使用系统 Chrome + CDP，不依赖 Playwright/Puppeteer；CHROME_PATH 可覆盖。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { launchChrome } from './helpers/chrome.mjs';
 import { openApp } from './helpers/app.mjs';
 import {
@@ -16,17 +20,20 @@ import {
   waitForServerShot,
   waitUntil
 } from './helpers/stack.mjs';
+import { normalizeProject } from '../../shared/model.js';
+import { registerAttempt } from '../../shared/review.js';
+import { nowIso } from '../../shared/ids.js';
 
-async function runScenario(name, body) {
-  const stack = await startStack();
+async function runScenario(name, body, { mediaRoot = null } = {}) {
+  const stack = await startStack({ mediaRoot });
   let chrome = null;
   const pages = [];
   try {
     chrome = await launchChrome();
-    const openPage = async (label) => {
+    const openPage = async (label, { query = '' } = {}) => {
       const page = await openApp({
         chrome,
-        frontendUrl: stack.frontendUrl,
+        frontendUrl: `${stack.frontendUrl}${query}`,
         apiBase: stack.apiBase,
         label
       });
@@ -251,5 +258,193 @@ test(
       assert.match(await page.text('#save-status'), /已保存到本地 API/);
       await page.screenshot('api-offline-retry-success');
     });
+  }
+);
+
+test(
+  'E2E：历史候选可播放、盲评保存、揭晓与刷新恢复',
+  { timeout: 180000 },
+  async () => {
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'frameforge-e2e-media-'));
+    const fakeVideo = Buffer.from('FAKE-E2E-VIDEO-BYTES-0123456789', 'utf8');
+    await writeFile(join(mediaRoot, 'e2e-historical.mp4'), fakeVideo);
+    try {
+      await runScenario(
+        'historical-review',
+        async ({ stack, openPage }) => {
+          const fixture = JSON.parse(
+            await readFile(new URL('../fixtures/review-flow.json', import.meta.url), 'utf8')
+          );
+          const projectId = 'project-e2e-historical';
+          const shotId = fixture.project.shots[0].id;
+          let project = structuredClone(fixture.project);
+          project.id = projectId;
+          project.name = 'E2E 历史候选';
+          project.attempts = [];
+          project.reviews = [];
+          project.notes = 'E2E 临时项目；无生成记录。';
+          project.updatedAt = nowIso();
+          for (const [index, label] of ['历史候选 1/2', '历史候选 2/2'].entries()) {
+            const result = registerAttempt(project, {
+              id: `attempt-e2e-historical-${index + 1}`,
+              shotId,
+              attemptMode: 'historical',
+              candidateLabel: label,
+              source: 'e2e:fake',
+              sample: { kind: 'file', value: 'e2e-historical.mp4' },
+              provenance: {
+                kind: 'historical',
+                hasGenerationRecord: false,
+                note: 'E2E 临时素材；无生成记录。'
+              },
+              now: nowIso()
+            });
+            assert.equal(result.ok, true, `历史候选登记失败：${result.message}`);
+            project = result.project;
+          }
+          project = normalizeProject(project, { now: nowIso() });
+
+          const imported = await fetch(`${stack.apiBase}/projects/import`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ project })
+          });
+          assert.equal(imported.status, 201, '历史候选项目应导入成功');
+
+          const page = await openPage('historical', {
+            query: `?project=${encodeURIComponent(projectId)}`
+          });
+          await page.click('[data-action="tab"][data-tab="review"]');
+          await page.waitFor(
+            `Boolean(document.querySelector('[data-action="start-blind"]'))`,
+            { description: '盲评入口' }
+          );
+          await page.click('[data-action="start-blind"]');
+          await page.waitFor(
+            `Boolean(document.querySelector('.blind-video') && document.querySelector('[data-action="submit-blind"]'))`,
+            { description: '盲评视频卡片' }
+          );
+
+          const blindText = await page.text('#view-review');
+          for (const secret of [
+            '历史候选 1/2',
+            '历史候选 2/2',
+            '历史素材',
+            '无生成记录',
+            'e2e-historical.mp4',
+            'attempt-e2e-historical-1',
+            'attempt-e2e-historical-2'
+          ]) {
+            assert.equal(blindText.includes(secret), false, `盲评期泄露：${secret}`);
+          }
+          assert.doesNotMatch(blindText, /(^|\s)[AB] 组/);
+
+          const video = await page.evaluate(`(() => {
+            const element = document.querySelector('.blind-video');
+            return {
+              src: element?.getAttribute('src') || '',
+              filenameInSrc: (element?.getAttribute('src') || '').includes('.mp4'),
+              hasControls: Boolean(element?.controls)
+            };
+          })()`);
+          assert.match(video.src, /\/api\/media\/attempt-/);
+          assert.equal(video.filenameInSrc, false, '媒体地址不得泄露文件名');
+          assert.equal(video.hasControls, true, '盲评卡片应嵌入可控制播放的视频');
+
+          const pageRange = await page.evaluate(`(async () => {
+            const element = document.querySelector('.blind-video');
+            const response = await fetch(element.src, { headers: { Range: 'bytes=0-3' } });
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            return {
+              status: response.status,
+              text: new TextDecoder().decode(bytes)
+            };
+          })()`);
+          assert.equal(pageRange.status, 206);
+          assert.equal(pageRange.text, 'FAKE');
+
+          const directRange = await fetch(
+            `${stack.apiBase}/media/attempt-e2e-historical-1`,
+            { headers: { Range: 'bytes=0-3' } }
+          );
+          assert.equal(directRange.status, 206);
+          assert.equal(directRange.headers.get('accept-ranges'), 'bytes');
+          assert.match(directRange.headers.get('content-range') || '', /^bytes 0-3\/\d+$/);
+          await directRange.body?.cancel();
+
+          await page.evaluate(`(() => {
+            document.querySelectorAll('.blind-check input[value="pass"]').forEach((input) => input.click());
+            return true;
+          })()`);
+          await page.click('[data-action="submit-blind"]');
+          await page.waitFor(
+            `(() => {
+              const text = document.querySelector('#view-review')?.textContent || '';
+              return text.includes('2 / 2') && text.includes('稍后继续');
+            })()`,
+            { timeoutMs: 25000, description: '服务端保存后推进到下一条盲评' }
+          );
+
+          const afterFirst = await stack.getProject(projectId);
+          assert.equal(afterFirst.project.reviews.length, 1, '首条盲评未写入服务端');
+          assert.equal(afterFirst.project.reviews[0].overall, 'hit');
+          assert.ok(
+            ['attempt-e2e-historical-1', 'attempt-e2e-historical-2'].includes(
+              afterFirst.project.reviews[0].attemptId
+            )
+          );
+
+          await page.click('[data-action="later-blind"]');
+          await page.waitFor(
+            `(() => document.querySelector('#stats-section')?.textContent.includes('历史候选（不计首抽）'))()`,
+            { description: '历史候选统计卡' }
+          );
+          const score = await fetch(`${stack.apiBase}/projects/${projectId}/score`).then(
+            (response) => response.json()
+          );
+          assert.deepEqual(score.metrics.historical, {
+            candidates: 2,
+            reviewed: 1,
+            hits: 1,
+            misses: 0,
+            unreviewed: 1
+          });
+
+          const revealBefore = await page.text('#reveal-section');
+          assert.equal(revealBefore.includes('历史候选 1/2'), false);
+          assert.equal(revealBefore.includes('无生成记录'), false);
+          await page.click('[data-action="reveal-toggle"]');
+          await page.waitFor(
+            `(() => document.querySelector('#reveal-section')?.textContent.includes('历史候选'))()`,
+            { description: '揭晓历史候选' }
+          );
+          const revealText = await page.text('#reveal-section');
+          assert.match(revealText, /历史候选 [12]\/2/);
+          assert.match(revealText, /历史素材/);
+          assert.match(revealText, /无生成记录/);
+          assert.match(revealText, /e2e-historical\.mp4/);
+          await page.screenshot('historical-candidate-reveal');
+
+          await page.reload();
+          await page.click('[data-action="tab"][data-tab="review"]');
+          await page.waitFor(
+            `(() => document.querySelector('#stats-section')?.textContent.includes('历史候选（不计首抽）'))()`,
+            { description: '刷新后历史候选统计恢复' }
+          );
+          const persistedText = await page.text('#view-review');
+          assert.match(persistedText, /已评 1 \/ 2/);
+          const afterReload = await stack.getProject(projectId);
+          assert.equal(afterReload.project.reviews.length, 1);
+          assert.equal(afterReload.project.attempts.length, 2);
+          assert.deepEqual(
+            page.logs.filter((line) => line.includes('[pageerror]')),
+            []
+          );
+        },
+        { mediaRoot }
+      );
+    } finally {
+      await rm(mediaRoot, { recursive: true, force: true }).catch(() => {});
+    }
   }
 );

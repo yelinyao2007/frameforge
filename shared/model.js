@@ -117,6 +117,8 @@ export const DEFAULT_CHECKS = [
 
 export const SAMPLE_KINDS = ['none', 'url', 'file'];
 export const ARMS = ['A', 'B'];
+export const ATTEMPT_MODES = ['ab', 'historical'];
+export const PROVENANCE_KINDS = ['generated', 'historical', 'input-only', 'unknown'];
 export const ARM_LABELS = {
   A: 'A 组 · 原剧本直投',
   B: 'B 组 · 拆镜输入'
@@ -509,6 +511,81 @@ function normalizeSample(raw, path, errors) {
   return sample;
 }
 
+function normalizeProvenance(raw, path, errors) {
+  if (raw == null) {
+    return { kind: 'unknown', hasGenerationRecord: false };
+  }
+  if (!isPlainObject(raw)) {
+    errors.push({ path, message: '必须是对象' });
+    return { kind: 'unknown', hasGenerationRecord: false };
+  }
+  const kind =
+    typeof raw.kind === 'string' && PROVENANCE_KINDS.includes(raw.kind)
+      ? raw.kind
+      : 'unknown';
+  if (raw.kind != null && kind === 'unknown' && raw.kind !== 'unknown') {
+    errors.push({ path: `${path}.kind`, message: `取值必须是 ${PROVENANCE_KINDS.join(' / ')}` });
+  }
+  let hasGenerationRecord = false;
+  if (raw.hasGenerationRecord != null) {
+    if (typeof raw.hasGenerationRecord !== 'boolean') {
+      errors.push({ path: `${path}.hasGenerationRecord`, message: '必须是布尔值' });
+    } else {
+      hasGenerationRecord = raw.hasGenerationRecord;
+    }
+  }
+  const provenance = { kind, hasGenerationRecord };
+  for (const key of ['experimentId', 'model', 'modelVersion', 'runId', 'generatedAt', 'note']) {
+    const value = raw[key];
+    if (value == null) {
+      continue;
+    }
+    if (typeof value !== 'string') {
+      errors.push({ path: `${path}.${key}`, message: '必须是字符串' });
+    } else if (value.trim()) {
+      provenance[key] = value.trim();
+    }
+  }
+  for (const key of ['budget', 'actualCost']) {
+    const value = raw[key];
+    if (value == null) {
+      continue;
+    }
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      provenance[key] = value;
+    } else if (typeof value === 'string' && value.trim()) {
+      provenance[key] = value.trim();
+    } else {
+      errors.push({ path: `${path}.${key}`, message: '必须是非负数字或非空字符串' });
+    }
+  }
+  if (raw.seed != null) {
+    if (typeof raw.seed === 'number' && Number.isFinite(raw.seed)) {
+      provenance.seed = raw.seed;
+    } else if (typeof raw.seed === 'string' && raw.seed.trim()) {
+      provenance.seed = raw.seed.trim();
+    } else {
+      errors.push({ path: `${path}.seed`, message: '必须是数字或非空字符串' });
+    }
+  }
+  if (raw.generationOrder != null) {
+    if (!integerAtLeast(raw.generationOrder, 1)) {
+      errors.push({ path: `${path}.generationOrder`, message: '必须是大于等于 1 的整数' });
+    } else {
+      provenance.generationOrder = raw.generationOrder;
+    }
+  }
+  return provenance;
+}
+
+export function normalizeAttemptProvenance(raw, path = 'provenance') {
+  const errors = [];
+  const provenance = normalizeProvenance(raw, path, errors);
+  return errors.length > 0
+    ? { ok: false, errors, message: errors.map((item) => item.message).join('；') }
+    : { ok: true, provenance };
+}
+
 function normalizeAttempt(raw, index, shotIds, now, errors) {
   const path = `attempts[${index}]`;
   if (!isPlainObject(raw)) {
@@ -521,11 +598,46 @@ function normalizeAttempt(raw, index, shotIds, now, errors) {
   if (!shotIds.has(raw.shotId)) {
     errors.push({ path: `${path}.shotId`, message: '引用了不存在的镜头' });
   }
-  if (!ARMS.includes(raw.arm)) {
-    errors.push({ path: `${path}.arm`, message: '必须是 A 或 B' });
+  const attemptMode =
+    raw.attemptMode == null
+      ? 'ab'
+      : ATTEMPT_MODES.includes(raw.attemptMode)
+        ? raw.attemptMode
+        : 'ab';
+  if (raw.attemptMode != null && !ATTEMPT_MODES.includes(raw.attemptMode)) {
+    errors.push({
+      path: `${path}.attemptMode`,
+      message: `取值必须是 ${ATTEMPT_MODES.join(' / ')}`
+    });
   }
-  if (!integerAtLeast(raw.take, 1)) {
-    errors.push({ path: `${path}.take`, message: '必须是大于等于 1 的整数' });
+  const candidateLabel =
+    typeof raw.candidateLabel === 'string' ? raw.candidateLabel.trim() : '';
+  let arm = null;
+  let take = null;
+  if (attemptMode === 'historical') {
+    if (raw.arm != null || raw.take != null) {
+      errors.push({
+        path,
+        message: '历史候选不得使用 arm / take，也不进入 A/B 首抽统计'
+      });
+    }
+    if (!candidateLabel) {
+      errors.push({
+        path: `${path}.candidateLabel`,
+        message: '历史候选必须提供非空中性标签'
+      });
+    }
+  } else {
+    if (!ARMS.includes(raw.arm)) {
+      errors.push({ path: `${path}.arm`, message: '必须是 A 或 B' });
+    } else {
+      arm = raw.arm;
+    }
+    if (!integerAtLeast(raw.take, 1)) {
+      errors.push({ path: `${path}.take`, message: '必须是大于等于 1 的整数' });
+    } else {
+      take = raw.take;
+    }
   }
   if (typeof raw.source !== 'string') {
     errors.push({ path: `${path}.source`, message: '必须是字符串' });
@@ -533,12 +645,17 @@ function normalizeAttempt(raw, index, shotIds, now, errors) {
   const attempt = {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createId('attempt'),
     shotId: raw.shotId,
-    arm: raw.arm,
-    take: integerAtLeast(raw.take, 1) ? raw.take : 1,
+    attemptMode,
+    arm,
+    take,
     source: typeof raw.source === 'string' ? raw.source : '',
     sample: normalizeSample(raw.sample, `${path}.sample`, errors),
+    provenance: normalizeProvenance(raw.provenance, `${path}.provenance`, errors),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now
   };
+  if (candidateLabel) {
+    attempt.candidateLabel = candidateLabel;
+  }
   if (raw.packetSnapshot != null) {
     if (!isPlainObject(raw.packetSnapshot)) {
       errors.push({ path: `${path}.packetSnapshot`, message: '必须是对象' });
@@ -559,7 +676,14 @@ function normalizeReview(raw, index, attemptsById, shotsById, now, errors) {
   if (!attempt) {
     errors.push({ path: `${path}.attemptId`, message: '引用了不存在的样例' });
   }
-  const expectedChecks = attempt ? shotsById.get(attempt.shotId)?.checks : null;
+  // 盲评提交后镜头 checks 可能被编辑；attempt 的 packetSnapshot 是登记时的冻结口径，
+  // 必须优先于当前镜头 checks，否则已提交的盲评会在保存时被判为不合法。
+  const frozenChecks = attempt?.packetSnapshot?.checks;
+  const expectedChecks = Array.isArray(frozenChecks) && frozenChecks.length > 0
+    ? frozenChecks
+    : attempt
+      ? shotsById.get(attempt.shotId)?.checks
+      : null;
   const expectedIds = new Set((expectedChecks || []).map((check) => check.id));
   if (typeof raw.blindId !== 'string' || !raw.blindId.trim()) {
     errors.push({ path: `${path}.blindId`, message: '必须是非空字符串' });
@@ -745,6 +869,9 @@ function collectProject(input, now = nowIso()) {
   }
   const attemptKeys = new Set();
   for (const attempt of attempts) {
+    if (attempt.attemptMode !== 'ab') {
+      continue;
+    }
     const key = `${attempt.shotId}::${attempt.arm}::${attempt.take}`;
     if (attemptKeys.has(key)) {
       errors.push({

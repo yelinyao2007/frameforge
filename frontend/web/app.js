@@ -132,6 +132,7 @@ const state = {
   blindSession: false,
   blindQueue: [],
   blindIndex: 0,
+  blindSubmitting: false,
   reveal: false,
   attemptShotId: null,
   attemptArm: 'B',
@@ -380,6 +381,7 @@ function applyLoadedProject(payload) {
   state.blindSession = false;
   state.blindQueue = [];
   state.blindIndex = 0;
+  state.blindSubmitting = false;
   state.attemptArm = 'B';
   ensureSelection();
   state.attemptShotId = state.selectedShotId;
@@ -482,7 +484,7 @@ function enqueueWrite(task) {
   return run;
 }
 
-function persist() {
+function persist({ quiet = false } = {}) {
   if (!state.ready || !state.project.id) {
     return Promise.resolve(null);
   }
@@ -522,7 +524,9 @@ function persist() {
       promptReloadAfterConflict(error);
       return;
     }
-    toast(`保存失败：${formatApiError(error)}`, 'error', 7000);
+    if (!quiet) {
+      toast(`保存失败：${formatApiError(error)}`, 'error', 7000);
+    }
   });
   return run;
 }
@@ -641,8 +645,12 @@ async function bootstrap() {
     renderSaveStatus();
     const list = await api.listProjects();
     const lastId = readLastProjectId();
+    const requestedId = new URLSearchParams(location.search).get('project');
     let selected =
-      list.projects.find((item) => item.id === lastId) || list.projects[0] || null;
+      list.projects.find((item) => item.id === requestedId) ||
+      list.projects.find((item) => item.id === lastId) ||
+      list.projects[0] ||
+      null;
     let payload;
     if (selected) {
       payload = await api.getProject(selected.id);
@@ -1824,12 +1832,12 @@ function sampleHtml(sample) {
 
 function blindSampleHtml(item) {
   if (item.sampleKind === 'url') {
-    return `<span class="hint">URL 样片已登记</span>
-      <button class="btn ghost small" type="button" data-action="open-blind-sample"
-        data-attempt-id="${esc(item.attemptId)}">打开样片</button>`;
+    return `<span class="hint">URL 样片已登记。盲评期间不显示也不打开原地址，揭晓后可查看。</span>`;
   }
   if (item.sampleKind === 'file') {
-    return '<span class="hint">本地样片已登记</span>';
+    return `<video class="blind-video" controls preload="metadata"
+        src="${esc(api.mediaUrl(item.attemptId))}"></video>
+      <p class="hint">本地授权样片经不透明媒体路由读取，不显示文件名、组别或 take。</p>`;
   }
   return '<span class="muted">无样片（仅输入对照）</span>';
 }
@@ -1845,6 +1853,45 @@ function statusBadge(review) {
 
 function armBadge(arm) {
   return `<span class="badge ${arm === 'B' ? 'arm-b' : 'arm-a'}">${esc(ARM_LABELS[arm] || arm)}</span>`;
+}
+
+function attemptBadge(attempt) {
+  if (attempt.attemptMode === 'historical') {
+    return '<span class="badge">历史候选</span>';
+  }
+  return armBadge(attempt.arm);
+}
+
+function attemptTakeCell(attempt) {
+  if (attempt.attemptMode === 'historical') {
+    return '<span class="mono">不计首抽</span>';
+  }
+  return `<span class="mono">take ${attempt.take}</span>`;
+}
+
+function provenanceHtml(attempt) {
+  const provenance = attempt.provenance || {
+    kind: 'unknown',
+    hasGenerationRecord: false
+  };
+  const kindLabels = {
+    generated: '生成',
+    historical: '历史素材',
+    'input-only': '仅输入',
+    unknown: '来源未知'
+  };
+  const record = provenance.hasGenerationRecord ? '有生成记录' : '无生成记录';
+  const details = [
+    kindLabels[provenance.kind] || provenance.kind,
+    record,
+    provenance.model,
+    provenance.modelVersion,
+    provenance.experimentId,
+    provenance.seed != null ? `seed ${provenance.seed}` : '',
+    provenance.runId,
+    provenance.generationOrder != null ? `顺序 ${provenance.generationOrder}` : ''
+  ].filter(Boolean);
+  return `<div class="hint">${esc(details.join(' · '))}</div>`;
 }
 
 function renderReviewView() {
@@ -1933,8 +1980,12 @@ function renderAttemptSection() {
       return `
         <tr>
           <td>${esc(itemShot?.title || '未知镜头')}</td>
-          <td>${armBadge(attempt.arm)}</td>
-          <td class="mono">take ${attempt.take}</td>
+          <td>${attemptBadge(attempt)}${
+            attempt.candidateLabel
+              ? `<div class="hint">${esc(attempt.candidateLabel)}</div>`
+              : ''
+          }</td>
+          <td>${attemptTakeCell(attempt)}</td>
           <td>${sampleHtml(attempt.sample)}</td>
           <td>${statusBadge(review)}${
             review ? `<div class="hint mono">${esc(review.blindId)}</div>` : ''
@@ -2157,7 +2208,9 @@ function renderBlindOnly() {
         </div>
         ${renderBlindCard(item)}
         <div class="blind-actions">
-          <button class="btn primary" type="button" data-action="submit-blind">提交并查看下一条</button>
+          <button class="btn primary" type="button" data-action="submit-blind" ${
+            state.blindSubmitting ? 'disabled' : ''
+          }>${state.blindSubmitting ? '保存中…' : '提交并查看下一条'}</button>
           <button class="btn ghost" type="button" data-action="later-blind">稍后继续</button>
         </div>
       </section>
@@ -2263,16 +2316,21 @@ function startBlind() {
   }
   state.blindIndex = 0;
   state.blindSession = true;
+  state.blindSubmitting = false;
   renderReviewView();
   dom.reviewRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function handleBlindSubmit() {
-  if (!state.blindSession) {
+async function handleBlindSubmit() {
+  if (!state.blindSession || state.blindSubmitting) {
     return;
   }
   const item = state.blindQueue[state.blindIndex];
   if (!item) {
+    return;
+  }
+  if (!state.ready || !state.apiOnline) {
+    toast('本地 API 未连接，盲评未提交也未记录；请恢复连接后重试。', 'error', 6200);
     return;
   }
   const rows = [...document.querySelectorAll('#view-review .blind-check')];
@@ -2295,7 +2353,8 @@ function handleBlindSubmit() {
     return;
   }
 
-  const result = submitReview(state.project, {
+  const previousProject = state.project;
+  const result = submitReview(previousProject, {
     attemptId: item.attemptId,
     blindId: item.blindId,
     items,
@@ -2312,13 +2371,36 @@ function handleBlindSubmit() {
     return;
   }
 
+  state.blindSubmitting = true;
+  const submitButton = document.querySelector('[data-action="submit-blind"]');
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = '保存中…';
+  }
   state.project = result.project;
-  invalidateResplitPreview();
-  persist();
-  renderHeader();
-  const verdict = result.review.overall === 'hit' ? '命中（全部 checks 通过）' : '未命中';
-  toast(`已记录：${verdict}。组别仍保持隐藏。`, 'success', 3600);
-  advanceBlind();
+  try {
+    // 服务端保存成功后才允许提示“已记录”并进入下一条；失败时恢复卡片状态可重试。
+    await persist({ quiet: true });
+    invalidateResplitPreview();
+    renderHeader();
+    const verdict = result.review.overall === 'hit' ? '命中（全部 checks 通过）' : '未命中';
+    toast(`已保存：${verdict}。组别仍保持隐藏。`, 'success', 3600);
+    advanceBlind();
+  } catch (error) {
+    state.project = previousProject;
+    renderHeader();
+    toast(
+      `保存失败，本轮盲评未记录，请重试：${formatApiError(error)}`,
+      'error',
+      7600
+    );
+    if (submitButton?.isConnected) {
+      submitButton.disabled = false;
+      submitButton.textContent = '提交并查看下一条';
+    }
+  } finally {
+    state.blindSubmitting = false;
+  }
 }
 
 function advanceBlind() {
@@ -2376,9 +2458,20 @@ function renderRevealSection() {
             <div class="hint">${esc(formatTime(entry.review.reviewedAt))}</div>
           </td>
           <td>${esc(entry.shot?.title || '未知镜头')}</td>
-          <td>${armBadge(entry.attempt.arm)}</td>
-          <td class="mono">take ${entry.attempt.take}</td>
-          <td>${sampleHtml(entry.attempt.sample)}</td>
+          <td>${attemptBadge(entry.attempt)}${
+            entry.attempt.candidateLabel
+              ? `<div class="hint">${esc(entry.attempt.candidateLabel)}</div>`
+              : ''
+          }</td>
+          <td>${attemptTakeCell(entry.attempt)}</td>
+          <td>${sampleHtml(entry.attempt.sample)}${
+            entry.attempt.attemptMode === 'historical' ||
+            entry.attempt.provenance?.hasGenerationRecord ||
+            (entry.attempt.provenance?.kind &&
+              entry.attempt.provenance.kind !== 'unknown')
+              ? provenanceHtml(entry.attempt)
+              : ''
+          }</td>
           <td>${statusBadge(entry.review)}</td>
         </tr>`
       )
@@ -2426,6 +2519,7 @@ function renderStatsSection() {
   const targets = new Set(getTargetShotIds(state.project));
   const b = metrics.byArm.B;
   const a = metrics.byArm.A;
+  const historical = metrics.historical;
   const fmtPct = (value) => (value == null ? '—' : `${value}%`);
 
   const targetItems = state.project.shots
@@ -2487,6 +2581,17 @@ function renderStatsSection() {
         <span class="metric-sub">目标 ${metrics.targets.total} 镜；有尝试 ${b.shots.withAttempts}</span>
       </div>
     </div>
+
+    ${
+      historical.candidates > 0
+        ? `<div class="metric-card historical-metric">
+            <span class="metric-label">历史候选（不计首抽）</span>
+            <span class="metric-value">${historical.candidates}</span>
+            <span class="metric-sub">已评 ${historical.reviewed} · 命中 ${historical.hits} · 未命中 ${historical.misses} · 未评 ${historical.unreviewed}</span>
+            <p class="hint">${esc(metrics.historicalNote)}</p>
+          </div>`
+        : ''
+    }
 
     <table class="metrics-table">
       <thead><tr><th>指标</th><th>A 组 · 原剧本直投</th><th>B 组 · 拆镜输入</th></tr></thead>
@@ -2938,23 +3043,11 @@ async function handleAction(action, element) {
       startBlind();
       return;
     case 'submit-blind':
-      handleBlindSubmit();
+      await handleBlindSubmit();
       return;
     case 'later-blind':
       laterBlind();
       return;
-    case 'open-blind-sample': {
-      const attempt = state.project.attempts.find(
-        (item) => item.id === element.dataset.attemptId
-      );
-      const safe = attempt?.sample?.kind === 'url' ? safeHttpUrl(attempt.sample.value) : null;
-      if (!safe) {
-        toast('样片链接不可安全打开。', 'error');
-        return;
-      }
-      window.open(safe, '_blank', 'noopener,noreferrer');
-      return;
-    }
     case 'reveal-toggle':
       state.reveal = !state.reveal;
       renderRevealSection();
@@ -2967,10 +3060,11 @@ async function handleAction(action, element) {
         return;
       }
       const shot = getShot(state.project, attempt.shotId);
-      showTextDialog(
-        `样例输入 · ${ARM_LABELS[attempt.arm]} · take ${attempt.take} · ${shot?.title || ''}`,
-        attempt.source
-      );
+      const sourceTitle =
+        attempt.attemptMode === 'historical'
+          ? `样例输入 · ${attempt.candidateLabel || '历史候选'} · 不计首抽 · ${shot?.title || ''}`
+          : `样例输入 · ${ARM_LABELS[attempt.arm]} · take ${attempt.take} · ${shot?.title || ''}`;
+      showTextDialog(sourceTitle, attempt.source);
       return;
     }
     case 'delete-attempt': {

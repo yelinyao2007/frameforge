@@ -1574,6 +1574,15 @@ summary:focus-visible {
   color: var(--muted-strong);
 }
 
+.blind-video {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  border-radius: var(--radius-sm);
+  background: #000;
+  margin-bottom: 8px;
+}
+
 .blind-checks {
   display: flex;
   flex-direction: column;
@@ -1672,6 +1681,15 @@ summary:focus-visible {
 .metric-card.primary {
   border-color: rgba(233, 178, 94, 0.4);
   background: var(--accent-soft);
+}
+
+.metric-card.historical-metric {
+  margin: 12px 0;
+  border-style: dashed;
+}
+
+.metric-card.historical-metric .metric-value {
+  color: var(--teal);
 }
 
 .metric-label {

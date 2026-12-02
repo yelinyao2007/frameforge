@@ -133,3 +133,7 @@ export function importProject(payload) {
 export function getScore(id) {
   return request(projectPath(id, '/score'));
 }
+
+export function mediaUrl(attemptId) {
+  return `${API_BASE}/media/${encodeURIComponent(attemptId)}`;
+}

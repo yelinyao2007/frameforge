@@ -52,13 +52,16 @@
 | `method_not_allowed` | 405 | 方法不允许；带 `Allow` 头 |
 | `internal_error` | 500 | 未预期服务端错误 |
 | `cors_not_allowed` | 403 | Origin 不在允许列表 |
+| `media_root_unconfigured` | 503 | 未设置 `FRAMEFORGE_MEDIA_ROOT`，文件样片不可播放 |
+| `media_root_unavailable` | 503 | 素材根目录不存在、不可读或不是目录 |
 
 ### CORS
 
 - 默认允许：`http://127.0.0.1:4173`、`http://localhost:4173`。
 - 扩展：`FRAMEFORGE_CORS_ORIGINS=http://127.0.0.1:4174,http://localhost:4174`。
 - 成功响应与错误响应都带 `Access-Control-Allow-Origin`（仅允许的 Origin）与 `Vary: Origin`。
-- `OPTIONS` 预检返回 204，允许 `GET, POST, PATCH, PUT, OPTIONS` 与 `Content-Type`。
+- `OPTIONS` 预检返回 204，允许 `GET, HEAD, POST, PATCH, PUT, OPTIONS` 与 `Content-Type`。
+- 媒体响应同样带允许来源头；只接受 `GET` / `HEAD`。
 
 ## 2. 健康检查
 
@@ -66,6 +69,32 @@
 
 ```json
 { "ok": true, "service": "frameforge-api", "schemaVersion": 1 }
+```
+
+## 2.1 本地媒体
+
+### `GET /api/media/:attemptId`
+
+- `attemptId` 是不透明样例 id；路由只按它查找项目，不接受项目、组别、take、文件名或任意文件路径。
+- 只服务 `sample.kind = "file"` 的 attempt；`sample.value` 必须是相对于 `FRAMEFORGE_MEDIA_ROOT` 的路径。
+- 只读素材根目录内的普通文件；绝对路径、`..`、空路径、根目录外 symlink 与未知扩展名均返回 404。
+- 未配置素材根目录返回 503 `media_root_unconfigured`；根目录不可读返回 503 `media_root_unavailable`。
+- 支持单段 `Range`：`bytes=start-end`、`bytes=start-`、`bytes=-suffix`；成功返回 206、`Accept-Ranges: bytes`、`Content-Range`、`Content-Length` 与正确 MIME。
+- 非法 / 多段 / 越界 Range 返回 416，并带 `Content-Range: bytes */<size>`。
+- `HEAD` 返回相同头，无响应体；`GET` 使用文件流，不把整个文件读入内存。
+- 响应不暴露项目名、arm、take、文件名；盲评页面只使用该路由播放。
+
+### 示例
+
+```http
+GET /api/media/attempt-…
+Range: bytes=0-1023
+
+HTTP/1.1 206 Partial Content
+Accept-Ranges: bytes
+Content-Range: bytes 0-1023/5409570
+Content-Length: 1024
+Content-Type: video/mp4
 ```
 
 ## 3. 项目集合
@@ -241,13 +270,15 @@
     "targetShotIds": ["shot-…"],
     "byArm": { "A": { "…": "…" }, "B": { "…": "…" } },
     "combined": { "…": "…" },
+    "historical": { "candidates": 2, "reviewed": 1, "hits": 1, "misses": 0, "unreviewed": 1 },
+    "historicalNote": "历史候选只做盲评记录与揭晓，不计首抽，也不进入 A/B 合并指标。",
     "note": "样本量较小，仅作描述性比较。"
   },
   "revision": 7
 }
 ```
 
-`metrics` 由共享 `computeMetrics` 计算，与页面统计、`scripts/score.mjs` 使用同一口径。
+`metrics` 由共享 `computeMetrics` 计算，与页面统计、`scripts/score.mjs` 使用同一口径。`byArm` 与 `combined` 只统计 `attemptMode = "ab"`；`historical` 单独计数，`arm/take` 为空不参与首抽或合并分母。
 
 ## 10. 幂等、原子性与失败语义
 

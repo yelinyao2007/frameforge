@@ -51,8 +51,8 @@ B 组样片登记时，packet 会被冻结进 attempt；之后即使继续编辑
 本 harness 不调用任何付费视频 API，也不自动投递。样片有三种记录方式：
 
 - `none`：不填样片，只验证输入侧对照流程；
-- `url`：填写外部样片的 http(s) 地址，仅作引用；
-- `file`：填写本地文件名（如 `b-shot01-take1.mp4`），系统不读取、不上传。
+- `url`：填写外部样片的 http(s) 地址，仅作引用；盲评期不显示、不打开，揭晓后才可查看；
+- `file`：填写相对于 `FRAMEFORGE_MEDIA_ROOT` 的路径（如 `b-shot01-take1.mp4`）；盲评期经本机不透明媒体路由 `/api/media/:attemptId` 播放，不上传、不复制、不显示文件名。未设置素材根目录时返回明确 503。
 
 `harness/templates/attempt-registration.tsv` 是离线底稿，列与页面字段对应。需要真实视频时，由操作者在外部工具中自行生成；本仓库不承担调用、费用或合规流程。
 
@@ -72,10 +72,12 @@ B 组样片登记时，packet 会被冻结进 attempt；之后即使继续编辑
 
 点击「开始盲评（打乱顺序）」后：
 
-- 只显示盲样、镜头标题、中性样片状态与 checks；不显示文件名、URL、take 或 A/B 字样；
+- 只显示盲样、镜头标题、中性样片状态与 checks；不显示文件名、URL、take、candidateLabel、provenance 或 A/B 字样；
 - 组别、登记表、统计与揭晓区隐藏；
-- URL 样片只显示「打开样片」按钮，点击时才从项目记录读取并校验链接；
+- URL 样片不显示原地址也不提供打开按钮，只提示“揭晓后可查看”；
+- `file` 样片使用指向不透明媒体路由的 `<video controls>`，可拖动进度条；
 - 每条必须逐 check 选择通过 / 不通过，可加备注；
+- 提交后先等服务端保存成功，再提示“已保存”并推进；失败保留当前卡片，允许重试，不显示“已记录”。
 - 提交最后一条后恢复完整视图。
 
 不要根据镜头标题或样片状态猜测组别；如果需要严格外部盲评，可由第二位评审人操作，或只把盲评卡片截图交给评审人。
@@ -90,9 +92,12 @@ B 组样片登记时，packet 会被冻结进 attempt；之后即使继续编辑
 - 全部尝试命中数；
 - 至少一次命中的镜头数；
 - 仅列目标镜头的逐镜头首抽对照；
+- 如果项目含 `attemptMode = "historical"` 的候选，另显示「历史候选（不计首抽）」卡片，含候选 / 已评 / 命中 / 未命中 / 未评；
 - 小样本提示。
 
 目标清单必须保持 3 个；取消勾选会提升 rules revision，并改变目标集合与 noAttempt / 首抽分母，冻结实验不应发生。
+
+历史候选只用于“同一镜头的已有样片也能匿名盲评与揭晓”，不证明 A/B、顺序或首抽。它们没有 `arm/take`，不进入 AB 首抽或合并分母；揭晓后才显示中性候选标签、来源与 `provenance`。真实案例路径见 `docs/demo.md`。
 
 ## 3. 导出与独立复算
 
@@ -116,11 +121,16 @@ node scripts/score.mjs frameforge-score-<项目名>-<后缀>.json --json
 
 ```text
 target = rules.targetShotIds（为空时取全部镜头）
-firstTake(arm, shot) = attempts 中 arm 相同且 take == 1 的唯一记录
+abAttempts = attempts 中 attemptMode == "ab"（旧数据缺省视为 ab）
+firstTake(arm, shot) = abAttempts 中 arm 相同且 take == 1 的唯一记录
 hit(review) = review.overall == "hit" 且所有 items.pass == true
 
 denominator(arm) = target 中实际存在 firstTake 的镜头数
 rate(arm) = Σ denominator 中 firstTake 为 hit 的镜头数 / denominator(arm)
+
+historical = attempts 中 attemptMode == "historical"
+historical 只统计 candidates / reviewed / hits / misses / unreviewed，
+不进入 denominator(arm)、不进入 combined。
 ```
 
 覆盖字段：
@@ -155,8 +165,9 @@ node scripts/score.mjs harness/scoring-example.json
 - 导入的项目 JSON（实验前后各一份）；
 - 导出的评分数据 JSON 与 JSONL；
 - `node scripts/score.mjs` 的完整输出；
-- 样片引用清单（URL 或本地文件名）；
-- 操作者、日期、环境（浏览器 / Node 版本）。
+- 样片引用清单（URL 或相对 `FRAMEFORGE_MEDIA_ROOT` 的路径）；
+- 操作者、日期、环境（浏览器 / Node 版本）；
+- 若含历史候选，记录其 `candidateLabel / provenance`；没有生成记录时明确写“无生成记录”，不要补造。
 
 不要手工修改 `overall`、`items`、attempt 的组别或 take；否则无法与页面 / 脚本复算结果对应。
 
@@ -165,6 +176,8 @@ node scripts/score.mjs harness/scoring-example.json
 - **保存冲突**：停止批量操作，重新加载最新镜头，对照差异后决定是否覆盖；不要强行覆盖未确认的他人编辑。
 - **重拆提示移除**：取消重拆，检查原文与目标结构；如确认移除，需在预览中明确点击「确认移除并应用重拆」。
 - **盲评中断**：点击「稍后继续」会放弃当前未提交填写，下次重新打乱；已提交的评审保留。
+- **盲评保存失败**：页面保留当前卡片并提示“本轮盲评未记录，请重试”；恢复 API 或处理冲突后再提交。不要把失败提示当作已记录。
+- **媒体不可播放**：检查 `FRAMEFORGE_MEDIA_ROOT` 是否在 API 进程中设置、文件是否在根目录内、扩展名是否为已知视频格式；503 / 404 不会影响已有评审数据。
 - **导入失败**：按弹窗指出的路径修复 JSON；不要用过期的项目副本覆盖当前数据。
 - **指标异常**：先检查目标清单、take 编号、评审是否覆盖全部 checks；再用独立脚本复算。
 

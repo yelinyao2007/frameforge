@@ -5,11 +5,13 @@
 import {
   ARM_LABELS,
   ARMS,
+  ATTEMPT_MODES,
   SAMPLE_KINDS,
   SMALL_SAMPLE_NOTE,
   clone,
   getShot,
-  getTargetShotIds
+  getTargetShotIds,
+  normalizeAttemptProvenance
 } from './model.js';
 import { createId, nowIso, shortId } from './ids.js';
 import { compilePacket } from './packet.js';
@@ -73,10 +75,13 @@ export function registerAttempt(
   project,
   {
     shotId,
+    attemptMode = 'ab',
     arm,
     take,
+    candidateLabel,
     source,
     sample,
+    provenance,
     capturePacket = true,
     now = nowIso(),
     id
@@ -86,34 +91,77 @@ export function registerAttempt(
   if (!shot) {
     return { ok: false, code: 'shot-not-found', message: `未找到镜头：${shotId}` };
   }
-  if (!ARMS.includes(arm)) {
-    return { ok: false, code: 'invalid-arm', message: '组别必须是 A 或 B。' };
+  if (!ATTEMPT_MODES.includes(attemptMode)) {
+    return {
+      ok: false,
+      code: 'invalid-attempt-mode',
+      message: `样例模式必须是 ${ATTEMPT_MODES.join(' / ')}。`
+    };
   }
   const normalizedSample = normalizeSample(sample);
   if (normalizedSample.error) {
     return { ok: false, code: 'invalid-sample', message: normalizedSample.error };
   }
-
-  const nextTake = take == null ? nextTakeNumber(project, shotId, arm) : take;
-  if (!Number.isInteger(nextTake) || nextTake < 1) {
-    return { ok: false, code: 'invalid-take', message: 'take 必须是大于等于 1 的整数。' };
-  }
-  if (
-    project.attempts.some(
-      (attempt) => attempt.shotId === shotId && attempt.arm === arm && attempt.take === nextTake
-    )
-  ) {
+  const normalizedProvenance = normalizeAttemptProvenance(provenance);
+  if (!normalizedProvenance.ok) {
     return {
       ok: false,
-      code: 'duplicate-take',
-      message: `镜头该组别的 take ${nextTake} 已登记，请使用下一个编号。`
+      code: 'invalid-provenance',
+      message: `生成记录信息不合法：${normalizedProvenance.message}`
     };
   }
 
-  let finalSource = typeof source === 'string' ? source : '';
+  const label = typeof candidateLabel === 'string' ? candidateLabel.trim() : '';
+  let finalArm = null;
+  let nextTake = null;
   let packetSnapshot;
+
+  if (attemptMode === 'historical') {
+    if (arm != null || take != null) {
+      return {
+        ok: false,
+        code: 'historical-arm-forbidden',
+        message: '历史候选不使用 A/B 组别与 take，也不进入首抽统计。'
+      };
+    }
+    if (!label) {
+      return {
+        ok: false,
+        code: 'invalid-candidate-label',
+        message: '历史候选必须提供非空中性标签。'
+      };
+    }
+  } else {
+    if (!ARMS.includes(arm)) {
+      return { ok: false, code: 'invalid-arm', message: '组别必须是 A 或 B。' };
+    }
+    finalArm = arm;
+    nextTake = take == null ? nextTakeNumber(project, shotId, arm) : take;
+    if (!Number.isInteger(nextTake) || nextTake < 1) {
+      return { ok: false, code: 'invalid-take', message: 'take 必须是大于等于 1 的整数。' };
+    }
+    if (
+      project.attempts.some(
+        (attempt) =>
+          attempt.attemptMode !== 'historical' &&
+          attempt.shotId === shotId &&
+          attempt.arm === arm &&
+          attempt.take === nextTake
+      )
+    ) {
+      return {
+        ok: false,
+        code: 'duplicate-take',
+        message: `镜头该组别的 take ${nextTake} 已登记，请使用下一个编号。`
+      };
+    }
+  }
+
+  let finalSource = typeof source === 'string' ? source : '';
   if (!finalSource.trim()) {
-    if (arm === 'A') {
+    if (attemptMode === 'historical') {
+      finalSource = label;
+    } else if (finalArm === 'A') {
       finalSource = project.scriptText.trim();
     } else {
       const packet = compilePacket(project, shot);
@@ -122,7 +170,7 @@ export function registerAttempt(
         packetSnapshot = packet;
       }
     }
-  } else if (arm === 'B' && capturePacket !== false) {
+  } else if (attemptMode === 'ab' && finalArm === 'B' && capturePacket !== false) {
     packetSnapshot = compilePacket(project, shot);
   }
 
@@ -133,12 +181,17 @@ export function registerAttempt(
   const attempt = {
     id: id || createId('attempt'),
     shotId,
-    arm,
+    attemptMode,
+    arm: finalArm,
     take: nextTake,
     source: finalSource,
     sample: normalizedSample,
+    provenance: normalizedProvenance.provenance,
     createdAt: now
   };
+  if (label) {
+    attempt.candidateLabel = label;
+  }
   if (packetSnapshot) {
     attempt.packetSnapshot = packetSnapshot;
   }
@@ -360,8 +413,27 @@ export function computeMetrics(project, { now = nowIso() } = {}) {
 
   const combinedAttempts = { total: 0, reviewed: 0, hits: 0, misses: 0, unreviewed: 0 };
   const combinedHitShots = new Set();
+  const historicalAttempts = project.attempts.filter(
+    (attempt) => attempt.attemptMode === 'historical'
+  );
+  const historical = {
+    candidates: historicalAttempts.length,
+    reviewed: 0,
+    hits: 0,
+    misses: 0,
+    unreviewed: 0
+  };
   for (const attempt of project.attempts) {
     const review = reviewByAttempt.get(attempt.id) || null;
+    if (attempt.attemptMode === 'historical') {
+      if (review) {
+        historical.reviewed += 1;
+        if (isHitReview(review)) {
+          historical.hits += 1;
+        }
+      }
+      continue;
+    }
     combinedAttempts.total += 1;
     if (review) {
       combinedAttempts.reviewed += 1;
@@ -375,16 +447,20 @@ export function computeMetrics(project, { now = nowIso() } = {}) {
   }
   combinedAttempts.misses = combinedAttempts.reviewed - combinedAttempts.hits;
   combinedAttempts.unreviewed = combinedAttempts.total - combinedAttempts.reviewed;
+  historical.misses = historical.reviewed - historical.hits;
+  historical.unreviewed = historical.candidates - historical.reviewed;
 
   return {
     generatedAt: now,
     note: SMALL_SAMPLE_NOTE,
+    historicalNote: '历史候选只做盲评记录与揭晓，不计首抽，也不进入 A/B 合并指标。',
     targets: { total: targetIds.length, ids: targetIds },
     byArm,
     combined: {
       attempts: combinedAttempts,
       shotsWithAnyHit: combinedHitShots.size
-    }
+    },
+    historical
   };
 }
 
@@ -408,8 +484,13 @@ export function buildScoreBundle(project, { now = nowIso() } = {}) {
       attempts: project.attempts.map((attempt) => ({
         id: attempt.id,
         shotId: attempt.shotId,
+        attemptMode: attempt.attemptMode || 'ab',
         arm: attempt.arm,
         take: attempt.take,
+        ...(attempt.candidateLabel ? { candidateLabel: attempt.candidateLabel } : {}),
+        provenance: clone(
+          attempt.provenance || { kind: 'unknown', hasGenerationRecord: false }
+        ),
         sample: { ...attempt.sample },
         createdAt: attempt.createdAt
       })),
@@ -433,8 +514,13 @@ export function reviewsToJsonl(project, { now = nowIso() } = {}) {
     attempts: project.attempts.map((attempt) => ({
       id: attempt.id,
       shotId: attempt.shotId,
+      attemptMode: attempt.attemptMode || 'ab',
       arm: attempt.arm,
-      take: attempt.take
+      take: attempt.take,
+      ...(attempt.candidateLabel ? { candidateLabel: attempt.candidateLabel } : {}),
+      provenance: clone(
+        attempt.provenance || { kind: 'unknown', hasGenerationRecord: false }
+      )
     })),
     note: SMALL_SAMPLE_NOTE
   };
@@ -453,8 +539,13 @@ export function reviewsToJsonl(project, { now = nowIso() } = {}) {
         attemptId: review.attemptId,
         shotId: attempt.shotId,
         shotTitle: shotById.get(attempt.shotId)?.title || '',
+        attemptMode: attempt.attemptMode || 'ab',
         arm: attempt.arm,
         take: attempt.take,
+        ...(attempt.candidateLabel ? { candidateLabel: attempt.candidateLabel } : {}),
+        provenance: clone(
+          attempt.provenance || { kind: 'unknown', hasGenerationRecord: false }
+        ),
         sample: attempt.sample,
         items: review.items,
         overall: review.overall,

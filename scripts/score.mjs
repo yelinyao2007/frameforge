@@ -35,6 +35,10 @@ function isHit(review) {
   );
 }
 
+function isHistoricalAttempt(attempt) {
+  return attempt?.attemptMode === 'historical';
+}
+
 /**
  * 独立评分实现（页面评分逻辑的交叉校验版本）。
  * @param {{targetShotIds: string[], attempts: Array, reviews: Array}} input
@@ -53,7 +57,9 @@ export function scoreData(input) {
 
   const byArm = {};
   for (const arm of ARMS) {
-    const armAttempts = attempts.filter((attempt) => attempt.arm === arm);
+    const armAttempts = attempts.filter(
+      (attempt) => !isHistoricalAttempt(attempt) && attempt.arm === arm
+    );
     const withAttempts = new Set();
     const withAnyHit = new Set();
     let reviewedCount = 0;
@@ -136,9 +142,28 @@ export function scoreData(input) {
 
   let combinedReviewed = 0;
   let combinedHits = 0;
+  let combinedTotal = 0;
   const combinedHitShots = new Set();
+  const historical = {
+    candidates: 0,
+    reviewed: 0,
+    hits: 0,
+    misses: 0,
+    unreviewed: 0
+  };
   for (const attempt of attempts) {
     const review = reviewByAttempt.get(attempt.id);
+    if (isHistoricalAttempt(attempt)) {
+      historical.candidates += 1;
+      if (review) {
+        historical.reviewed += 1;
+        if (isHit(review)) {
+          historical.hits += 1;
+        }
+      }
+      continue;
+    }
+    combinedTotal += 1;
     if (!review) {
       continue;
     }
@@ -150,6 +175,8 @@ export function scoreData(input) {
       }
     }
   }
+  historical.misses = historical.reviewed - historical.hits;
+  historical.unreviewed = historical.candidates - historical.reviewed;
 
   return {
     targetShotIds,
@@ -157,15 +184,17 @@ export function scoreData(input) {
     byArm,
     combined: {
       attempts: {
-        total: attempts.length,
+        total: combinedTotal,
         reviewed: combinedReviewed,
         hits: combinedHits,
         misses: combinedReviewed - combinedHits,
-        unreviewed: attempts.length - combinedReviewed
+        unreviewed: combinedTotal - combinedReviewed
       },
       shotsWithAnyHit: combinedHitShots.size
     },
-    note: SMALL_SAMPLE_NOTE
+    historical,
+    note: SMALL_SAMPLE_NOTE,
+    historicalNote: '历史候选只做盲评记录与揭晓，不计首抽，也不进入 A/B 合并指标。'
   };
 }
 
@@ -298,31 +327,70 @@ function parseJsonl(text) {
       typeof attempt.id !== 'string' ||
       !attempt.id.trim() ||
       typeof attempt.shotId !== 'string' ||
-      !attempt.shotId.trim() ||
-      !ARMS.includes(attempt.arm) ||
-      !Number.isInteger(attempt.take) ||
-      attempt.take < 1
+      !attempt.shotId.trim()
     ) {
       throw new ProjectValidationError([
-        { path, message: 'attempt 必须包含非空 id / shotId、合法 arm 与正整数 take' }
+        { path, message: 'attempt 必须包含非空 id / shotId' }
+      ]);
+    }
+    const attemptMode =
+      attempt.attemptMode == null ? 'ab' : attempt.attemptMode;
+    if (attemptMode !== 'ab' && attemptMode !== 'historical') {
+      throw new ProjectValidationError([
+        { path: `${path}.attemptMode`, message: '必须是 ab 或 historical' }
+      ]);
+    }
+    const candidateLabel =
+      typeof attempt.candidateLabel === 'string' ? attempt.candidateLabel.trim() : '';
+    if (attemptMode === 'historical') {
+      if (attempt.arm != null || attempt.take != null) {
+        throw new ProjectValidationError([
+          { path, message: '历史候选不得包含 arm / take' }
+        ]);
+      }
+      if (!candidateLabel) {
+        throw new ProjectValidationError([
+          { path: `${path}.candidateLabel`, message: '历史候选必须提供非空标签' }
+        ]);
+      }
+    } else if (!ARMS.includes(attempt.arm) || !Number.isInteger(attempt.take) || attempt.take < 1) {
+      throw new ProjectValidationError([
+        { path, message: 'A/B attempt 必须包含合法 arm 与正整数 take' }
       ]);
     }
     if (attemptById.has(attempt.id)) {
       throw new ProjectValidationError([{ path: `${path}.id`, message: `重复的 attempt id：${attempt.id}` }]);
     }
-    const key = `${attempt.shotId}::${attempt.arm}::${attempt.take}`;
-    if (attemptKeys.has(key)) {
-      throw new ProjectValidationError([
-        { path, message: `同一镜头、组别与 take 重复：${key}` }
-      ]);
+    if (attemptMode === 'ab') {
+      const key = `${attempt.shotId}::${attempt.arm}::${attempt.take}`;
+      if (attemptKeys.has(key)) {
+        throw new ProjectValidationError([
+          { path, message: `同一镜头、组别与 take 重复：${key}` }
+        ]);
+      }
+      attemptKeys.add(key);
+    }
+    const provenance =
+      attempt.provenance &&
+      typeof attempt.provenance === 'object' &&
+      !Array.isArray(attempt.provenance)
+        ? { ...attempt.provenance }
+        : { kind: 'unknown', hasGenerationRecord: false };
+    if (typeof provenance.hasGenerationRecord !== 'boolean') {
+      provenance.hasGenerationRecord = false;
+    }
+    if (typeof provenance.kind !== 'string') {
+      provenance.kind = 'unknown';
     }
     const normalized = {
       id: attempt.id,
       shotId: attempt.shotId,
-      arm: attempt.arm,
-      take: attempt.take
+      attemptMode,
+      arm: attemptMode === 'historical' ? null : attempt.arm,
+      take: attemptMode === 'historical' ? null : attempt.take,
+      ...(candidateLabel ? { candidateLabel } : {}),
+      provenance
     };
-    attemptKeys.add(key);
     attemptById.set(normalized.id, normalized);
     attempts.push(normalized);
   });
@@ -494,9 +562,16 @@ function printReport(metrics, meta) {
     console.log('');
   }
   console.log(
-    `合并：全部尝试命中 ${metrics.combined.attempts.hits}/${metrics.combined.attempts.total}，` +
+    `合并（仅 A/B）：全部尝试命中 ${metrics.combined.attempts.hits}/${metrics.combined.attempts.total}，` +
       `至少一次命中的镜头数 ${metrics.combined.shotsWithAnyHit}/${metrics.targetShotIds.length}`
   );
+  if (metrics.historical.candidates > 0) {
+    console.log(
+      `历史候选（不计首抽）：${metrics.historical.candidates} 条，` +
+        `已评 ${metrics.historical.reviewed}，命中 ${metrics.historical.hits}，` +
+        `未命中 ${metrics.historical.misses}，未评 ${metrics.historical.unreviewed}`
+    );
+  }
   console.log('');
   console.log(metrics.note);
 }

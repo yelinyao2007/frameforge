@@ -3,8 +3,10 @@
  * 帧序工坊 API 服务（零依赖）。
  * 进程边界：浏览器只通过本服务读写；项目文件是唯一持久化权威。
  */
+import { createReadStream } from 'node:fs';
+import { stat, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { dirname, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ProjectValidationError,
@@ -22,6 +24,20 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PORT = 8787;
 const BODY_LIMIT = 20 * 1024 * 1024;
 const DEFAULT_CORS_ORIGINS = ['http://127.0.0.1:4173', 'http://localhost:4173'];
+const MEDIA_TYPES = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/x-m4v',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.ogv': 'video/ogg',
+  '.ogg': 'video/ogg',
+  '.mkv': 'video/x-matroska',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif'
+};
 
 class HttpError extends Error {
   constructor(status, code, message, details, currentRevision) {
@@ -155,6 +171,184 @@ function decodeSegments(pathname) {
   }
 }
 
+function pathStaysInside(root, target) {
+  const rel = relative(root, target);
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+function validateMediaReference(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return null;
+  }
+  const ref = value.trim();
+  if (ref.includes('\0')) {
+    return null;
+  }
+  const segments = ref.split(/[\\/]+/);
+  if (
+    segments.some((segment) => !segment || segment === '.' || segment === '..') ||
+    isAbsolute(ref) ||
+    /^[a-zA-Z]:/.test(ref) ||
+    /^[\\/]/.test(ref)
+  ) {
+    return null;
+  }
+  return ref;
+}
+
+async function resolveMediaFile(mediaRoot, reference) {
+  const ref = validateMediaReference(reference);
+  if (!ref) {
+    return { status: 404 };
+  }
+  let root;
+  try {
+    root = await realpath(resolve(mediaRoot));
+    const rootStat = await stat(root);
+    if (!rootStat.isDirectory()) {
+      return { status: 503 };
+    }
+  } catch {
+    return { status: 503 };
+  }
+  const candidate = resolve(root, ref);
+  if (!pathStaysInside(root, candidate)) {
+    return { status: 404 };
+  }
+  let actual;
+  let info;
+  try {
+    actual = await realpath(candidate);
+    info = await stat(actual);
+  } catch {
+    return { status: 404 };
+  }
+  if (!info.isFile() || !pathStaysInside(root, actual)) {
+    return { status: 404 };
+  }
+  const type = MEDIA_TYPES[extname(actual).toLowerCase()];
+  if (!type) {
+    // 媒体路由只服务已知的音频 / 视频 / 图片扩展名，避免把素材根目录中的文本正文
+    // 通过 application/octet-stream 暴露出去。
+    return { status: 404 };
+  }
+  return {
+    status: 200,
+    path: actual,
+    size: info.size,
+    type
+  };
+}
+
+function parseByteRange(header, size) {
+  if (typeof header !== 'string') {
+    return null;
+  }
+  const match = header.match(/^bytes=([^,]+)$/i);
+  if (!match) {
+    return null;
+  }
+  const spec = match[1].trim();
+  if (spec.startsWith('-')) {
+    const suffix = Number(spec.slice(1));
+    if (!Number.isInteger(suffix) || suffix <= 0 || size <= 0) {
+      return null;
+    }
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const parts = spec.split('-');
+  if (parts.length !== 2 || !/^\d+$/.test(parts[0])) {
+    return null;
+  }
+  const start = Number(parts[0]);
+  if (!Number.isSafeInteger(start) || start < 0 || start >= size) {
+    return null;
+  }
+  let end = size - 1;
+  if (parts[1]) {
+    if (!/^\d+$/.test(parts[1])) {
+      return null;
+    }
+    end = Number(parts[1]);
+    if (!Number.isSafeInteger(end) || end < start) {
+      return null;
+    }
+    end = Math.min(end, size - 1);
+  }
+  return { start, end };
+}
+
+async function serveMedia(req, res, { store, mediaRoot }, attemptId) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    throw methodNotAllowed(['GET', 'HEAD']);
+  }
+  if (!mediaRoot) {
+    throw new HttpError(
+      503,
+      'media_root_unconfigured',
+      '未配置 FRAMEFORGE_MEDIA_ROOT，无法读取本地授权素材。'
+    );
+  }
+  const found = store.findAttempt(attemptId);
+  if (!found || found.attempt.sample?.kind !== 'file') {
+    throw new HttpError(404, 'not_found', '未找到可播放的本地样片。');
+  }
+  const media = await resolveMediaFile(mediaRoot, found.attempt.sample.value);
+  if (media.status === 503) {
+    throw new HttpError(
+      503,
+      'media_root_unavailable',
+      'FRAMEFORGE_MEDIA_ROOT 不可读或不是目录。'
+    );
+  }
+  if (media.status === 404) {
+    throw new HttpError(404, 'not_found', '未找到可播放的本地样片。');
+  }
+
+  const rangeHeader = req.headers.range;
+  let range = null;
+  if (rangeHeader != null) {
+    range = parseByteRange(rangeHeader, media.size);
+    if (!range) {
+      res.writeHead(416, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': '0',
+        'Accept-Ranges': 'bytes',
+        'Content-Range': `bytes */${media.size}`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      res.end();
+      return;
+    }
+  }
+
+  const headers = {
+    'Content-Type': media.type,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  };
+  if (range) {
+    headers['Content-Range'] = `bytes ${range.start}-${range.end}/${media.size}`;
+    headers['Content-Length'] = String(range.end - range.start + 1);
+  } else {
+    headers['Content-Length'] = String(media.size);
+  }
+  res.writeHead(range ? 206 : 200, headers);
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  const stream = range
+    ? createReadStream(media.path, { start: range.start, end: range.end })
+    : createReadStream(media.path);
+  stream.on('error', () => {
+    res.destroy();
+  });
+  stream.pipe(res);
+}
+
 function methodNotAllowed(methods) {
   const error = new HttpError(
     405,
@@ -165,7 +359,7 @@ function methodNotAllowed(methods) {
   return error;
 }
 
-async function dispatch(req, res, { store }) {
+async function dispatch(req, res, { store, mediaRoot }) {
   const requestUrl = new URL(req.url || '/', 'http://127.0.0.1');
   if (!requestUrl.pathname.startsWith('/api/')) {
     throw new HttpError(404, 'not_found', '未找到 API 路径。');
@@ -181,6 +375,13 @@ async function dispatch(req, res, { store }) {
       service: 'frameforge-api',
       schemaVersion: 1
     });
+  }
+
+  if (segments[0] === 'api' && segments[1] === 'media') {
+    if (segments.length !== 3) {
+      throw new HttpError(404, 'not_found', '未找到媒体路径。');
+    }
+    return serveMedia(req, res, { store, mediaRoot }, segments[2]);
   }
 
   if (segments[0] !== 'api' || segments[1] !== 'projects') {
@@ -496,7 +697,8 @@ export async function startApiServer({
     ? process.env.FRAMEFORGE_CORS_ORIGINS.split(',')
         .map((item) => item.trim())
         .filter(Boolean)
-    : DEFAULT_CORS_ORIGINS
+    : DEFAULT_CORS_ORIGINS,
+  mediaRoot = process.env.FRAMEFORGE_MEDIA_ROOT || null
 } = {}) {
   const store = await new ProjectStore({ dataDir }).init();
   const server = createServer((req, res) => {
@@ -523,14 +725,14 @@ export async function startApiServer({
     if (req.method === 'OPTIONS') {
       sendNoContent(res, {
         ...baseHeaders,
-        'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, HEAD, POST, PATCH, PUT, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
         'Access-Control-Max-Age': '600'
       });
       return;
     }
 
-    dispatch(req, res, { store })
+    dispatch(req, res, { store, mediaRoot })
       .catch((error) => {
         const httpError =
           error instanceof HttpError
@@ -580,6 +782,7 @@ export async function startApiServer({
     port: actualPort,
     url: `http://${host}:${actualPort}`,
     corsOrigins,
+    mediaRoot,
     async close() {
       await new Promise((resolvePromise, reject) => {
         server.close((error) => (error ? reject(error) : resolvePromise()));
