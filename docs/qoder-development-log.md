@@ -86,6 +86,17 @@
 - `harness/templates/attempt-registration.tsv`、`review-export.template.jsonl`。
 - 验证：`node scripts/score.mjs harness/scoring-example.json` 得到 A/B 首抽均 1/3 = 33.3%，与手工预期一致；模板 JSONL 可被脚本解析。
 
+### 3.6 模型输入质量修复
+
+提交：`7ebfdec` `fix: 分离画面 prompt 与生成参数并补充模型输入说明`
+
+- `src/lib/packet.js`：`buildPrompt` 只保留主体、动作、场景、景别、运镜、光线、风格、备注；空槽位直接省略，不再输出「（未填写）」；时长、画幅不再进入 prompt。必填画面字段为空仍产生 warnings。
+- 负向提示为空时改为条件式 warning：目标模型支持 `negativePrompt` 时可补充，不支持时（如 Runway Gen-4）可忽略。
+- 新增 `formatPacketParameters(packet)`，从 packet 自身生成 `4s · 16:9 · manual-text v1` 形式的参数摘要；`src/web/app.js` 在复制 prompt 按钮上方展示该摘要，并说明参数需在外部模型中设置。packet JSON 结构与字段未变。
+- `test/packet.test.js`：覆盖无占位符、空槽位省略、必填为空仍 warning、prompt 不含时长 / 画幅、`packet.parameters` 不变、参数摘要可从 packet 取得。
+- 文档：更新 `harness/contract.md`、`docs/design.md`、`docs/harness.md`、`README.md`；新增 `docs/model-input-notes.md`，区分事实 / 推断 / 待验证，记录 Runway Gen-4、Kling、Veo 与已停服的 Sora。
+- 调研证据限制：Kling 与 Sora 官方页面本次可读取；Runway Gen-4 页面返回 HTTP 403，Veo 参考页抓取失败。两节保留任务提供的官方链接并标记为待再次人工复核，未写成已独立验证。
+
 ## 4. 验证记录
 
 环境：Node.js v24.16.0（Git Bash 实测）、headless Chrome 158.0.8127.89、Windows x64。
@@ -98,7 +109,7 @@
 npm test
 ```
 
-结果：`tests 32`、`pass 32`、`fail 0`。覆盖拆镜、编辑 / 冲突 / 锁、重拆、packet、样片 / 盲评 / 指标、JSON 往返、独立评分脚本，以及 harness 样例项目 / 冻结配置 / 评分示例一致性。
+结果：`tests 32`、`pass 32`、`fail 0`（`0242dba` 时点；本次质量修复新增 1 条后为 33，见 4.5）。覆盖拆镜、编辑 / 冲突 / 锁、重拆、packet、样片 / 盲评 / 指标、JSON 往返、独立评分脚本，以及 harness 样例项目 / 冻结配置 / 评分示例一致性。
 
 ### 4.2 浏览器真实入口烟测
 
@@ -136,6 +147,30 @@ node scripts/score.mjs harness/scoring-example.json
 
 结果：A / B 首抽均 `1/3 = 33.3%`；A 组全部尝试命中 1/2，B 组 2/4；合并命中 3/6；带小样本提示。该样例为人工构造，不代表真实视频结果。
 
+### 4.5 模型输入质量修复复测
+
+环境与 4.1 相同，实际命令与输出：
+
+```text
+npm test
+tests 33 / pass 33 / fail 0 / duration_ms 141.424
+```
+
+headless Chrome 真实交互复测（1440×1000）：
+
+```text
+参数摘要显示在复制按钮之前：4s · 16:9 · manual-text v1
+prompt 不含「（未填写）」、时长、画幅；parameters 保留 durationSec / aspectRatio
+空负向提示 warning 含「支持负向提示」「Runway Gen-4」「可忽略」
+RESULT 9/9 checks passed
+EVENTS exceptions=0 consoleErrors=0 logErrors=0
+```
+
+原有全量浏览器烟测回归：`RESULT 32/32 checks passed`，异常 / console / log error 均为 0。
+导出导入回归：`RESULT 16/16`；页面与独立脚本的 B 组首抽率均为 `1/8 = 12.5%`。
+
+临时烟测脚本与截图仍位于 Git 忽略目录，不随仓库分发。
+
 ## 5. 提交记录
 
 | 提交 | 说明 |
@@ -148,7 +183,8 @@ node scripts/score.mjs harness/scoring-example.json
 | `429a615` | 冻结实验配置、样例项目与评分模板 |
 | `e71b5bc` | harness 一致性测试（样例、冻结配置、评分示例） |
 | `75f2979` | harness 数据契约说明 |
-| 本次文档提交 | `README.md`、`docs/design.md`、`docs/harness.md`、本记录 |
+| `0242dba` | `README.md`、`docs/design.md`、`docs/harness.md`、本记录 |
+| `7ebfdec` | 画面 prompt / 生成参数分离、负向 warning 条件化、模型输入调研与测试 |
 
 所有提交均为正常提交，未使用 amend / force push。远端核对见最终交付报告中的 `git fetch`、`git rev-parse`、`git ls-tree` 实际输出。
 
@@ -159,3 +195,4 @@ node scripts/score.mjs harness/scoring-example.json
 - 拆镜为启发式规则，复杂剧本可能需要人工调整；没有语义模型。
 - 盲评为人工填写，没有自动视频质量评分或统计显著性分析。
 - 单项目 localStorage 存储，受浏览器容量限制；大量 packetSnapshot 时需依赖 JSON 备份。
+- 模型输入调研中，Runway Gen-4 指南本次返回 403、Veo 文档抓取失败；相关参数与能力结论仍待人工复核，且未做付费生成验证。
