@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="帧序工坊 FrameForge：把剧本拆成可独立投喂视频模型的镜头，编辑、锁定、重抽单镜，并用真实样片盲评验收。"
+    />
+    <title>帧序工坊 FrameForge · 拆镜与盲评工作台</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="backdrop" aria-hidden="true"></div>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div>
+            <p class="brand-kicker">FrameForge · Qoder 比赛版</p>
+            <h1 class="brand-title">帧序工坊</h1>
+          </div>
+        </div>
+
+        <div class="project-bar">
+          <label class="project-name">
+            <span>项目</span>
+            <input id="project-name" type="text" maxlength="60" autocomplete="off" />
+          </label>
+          <div id="project-meta" class="project-meta"></div>
+          <div class="header-actions">
+            <button class="btn ghost" type="button" data-action="import-project">导入项目</button>
+            <button class="btn ghost" type="button" data-action="export-project">导出项目</button>
+            <button class="btn ghost danger-text" type="button" data-action="reset-project">
+              新建项目
+            </button>
+          </div>
+        </div>
+
+        <div class="save-strip">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="save-status">尚未写入本机存储</span>
+          <span class="offline-chip">离线可用 · localStorage</span>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="工作区">
+        <button
+          class="tab is-active"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          data-action="tab"
+          data-tab="script"
+        >
+          <span class="tab-no">01</span>剧本与拆镜
+        </button>
+        <button
+          class="tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          data-action="tab"
+          data-tab="shots"
+        >
+          <span class="tab-no">02</span>镜头工作台
+        </button>
+        <button
+          class="tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          data-action="tab"
+          data-tab="review"
+        >
+          <span class="tab-no">03</span>样片与盲评
+        </button>
+      </nav>
+
+      <main>
+        <section id="view-script" class="view" aria-labelledby="tab-script">
+          <div class="script-grid">
+            <section class="panel script-panel">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">STEP 01 · 原文</p>
+                  <h2>放入剧本</h2>
+                </div>
+                <span id="script-count" class="chip">0 字</span>
+              </div>
+              <p class="panel-desc">
+                整本粘贴。拆镜依据场标题、空行段落与句末标点，生成可独立投喂的视觉事件；重复文本用字符偏移消歧。
+              </p>
+              <textarea
+                id="script-input"
+                class="script-input"
+                spellcheck="false"
+                placeholder="例：&#10;第一场 清晨·旧公寓客厅&#10;&#10;林夏把钥匙插进锁孔，停了半秒才推开门。"
+              ></textarea>
+              <div class="script-actions">
+                <button id="btn-split" class="btn primary" type="button" data-action="split">
+                  整本拆镜
+                </button>
+                <button class="btn ghost" type="button" data-action="load-sample">
+                  载入样例剧本
+                </button>
+                <span id="script-hint" class="hint"></span>
+              </div>
+              <div id="split-warnings" class="warning-list" aria-live="polite"></div>
+            </section>
+
+            <section class="panel split-panel">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">STEP 02 · 结构</p>
+                  <h2>拆镜结果</h2>
+                </div>
+                <span id="shot-count-chip" class="chip">0 镜</span>
+              </div>
+              <div id="split-summary" class="scene-summary"></div>
+              <div id="resplit-preview" class="resplit-preview" hidden></div>
+              <div id="script-shot-list" class="script-shot-list"></div>
+              <div class="panel-footer">
+                <button class="btn ghost" type="button" data-action="goto-shots">
+                  进入镜头工作台
+                </button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-shots" class="view" hidden aria-labelledby="tab-shots">
+          <div class="shots-grid">
+            <aside class="panel shot-list-panel">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">SHOTS</p>
+                  <h2>镜头列表</h2>
+                </div>
+                <span id="shot-list-count" class="chip">0</span>
+              </div>
+              <input
+                id="shot-search"
+                class="search"
+                type="search"
+                placeholder="搜索标题、场景或原文"
+                autocomplete="off"
+              />
+              <div id="shot-list" class="shot-list"></div>
+            </aside>
+
+            <section id="editor-panel" class="panel editor-panel"></section>
+            <aside id="packet-panel" class="panel packet-panel"></aside>
+          </div>
+        </section>
+
+        <section id="view-review" class="view" hidden aria-labelledby="tab-review">
+          <div id="review-root"></div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>帧序工坊 FrameForge</span>
+        <span>数据只保存在本机浏览器；不调用任何付费视频 API，不上传样片。</span>
+      </footer>
+    </div>
+
+    <input id="import-file" type="file" accept=".json,application/json" hidden />
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="confirm-dialog" class="dialog">
+      <form method="dialog">
+        <p class="eyebrow">请确认</p>
+        <h3 id="confirm-title">确认操作</h3>
+        <p id="confirm-message" class="dialog-message"></p>
+        <div class="dialog-actions">
+          <button class="btn ghost" value="cancel">取消</button>
+          <button id="confirm-ok" class="btn primary" value="confirm">确认</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="text-dialog" class="dialog wide">
+      <div class="dialog-body">
+        <p class="eyebrow">详情</p>
+        <h3 id="text-title"></h3>
+        <pre id="text-body" class="pre-wrap"></pre>
+        <div class="dialog-actions">
+          <button class="btn ghost" type="button" data-action="close-text">关闭</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,2356 @@
+/**
+ * 帧序工坊 · 单页应用逻辑。
+ * 所有数据只在本机 localStorage 与内存中流转；不发起网络请求。
+ */
+import {
+  FIELD_DEFS,
+  FIELD_KEYS,
+  ARM_LABELS,
+  ProjectValidationError,
+  createProject,
+  getShot,
+  getTargetShotIds,
+  parseProjectJson,
+  serializeProject,
+  SMALL_SAMPLE_NOTE
+} from '../lib/model.js';
+import { createId, nowIso } from '../lib/ids.js';
+import { splitScript } from '../lib/split.js';
+import {
+  addAsset,
+  applyResplit,
+  previewResplit,
+  removeAttempt,
+  rerollShot,
+  setScriptText,
+  setTargetShotIds,
+  updateShot
+} from '../lib/editing.js';
+import {
+  compilePacket,
+  packetFileName,
+  packetToJson
+} from '../lib/packet.js';
+import {
+  buildBlindQueue,
+  buildScoreBundle,
+  computeMetrics,
+  nextTakeNumber,
+  registerAttempt,
+  reviewedAttemptsForReveal,
+  reviewsToJsonl,
+  submitReview
+} from '../lib/review.js';
+
+const STORAGE_KEY = 'frameforge.project.v1';
+
+// 与 harness/sample-script.md 保持一致的内置样例；仅作为可编辑起点，不是演示假数据。
+const SAMPLE_SCRIPT = `第一场 清晨·旧公寓客厅
+
+林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。
+
+林夏：我回来了。
+
+没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。
+
+第二场 夜晚·天台
+
+城市灯光在脚下铺开。林夏抱着纸箱走上天台，风把她的短发吹乱。
+
+她看见栏杆边站着一个人，脚步突然停住。
+
+那人慢慢转过身来。
+
+林夏：是你？
+
+纸箱从她手里滑落，在地上弹了一下。`;
+
+const STATUS_LABELS = {
+  draft: '草稿',
+  edited: '已编辑',
+  rerolled: '已重抽',
+  resplit: '重拆保留'
+};
+
+const dom = {
+  projectName: document.querySelector('#project-name'),
+  projectMeta: document.querySelector('#project-meta'),
+  saveStatus: document.querySelector('#save-status'),
+  viewScript: document.querySelector('#view-script'),
+  viewShots: document.querySelector('#view-shots'),
+  viewReview: document.querySelector('#view-review'),
+  scriptInput: document.querySelector('#script-input'),
+  scriptCount: document.querySelector('#script-count'),
+  scriptHint: document.querySelector('#script-hint'),
+  splitWarnings: document.querySelector('#split-warnings'),
+  splitSummary: document.querySelector('#split-summary'),
+  resplitPreview: document.querySelector('#resplit-preview'),
+  scriptShotList: document.querySelector('#script-shot-list'),
+  shotCountChip: document.querySelector('#shot-count-chip'),
+  shotSearch: document.querySelector('#shot-search'),
+  shotList: document.querySelector('#shot-list'),
+  shotListCount: document.querySelector('#shot-list-count'),
+  editorPanel: document.querySelector('#editor-panel'),
+  packetPanel: document.querySelector('#packet-panel'),
+  reviewRoot: document.querySelector('#review-root'),
+  toast: document.querySelector('#toast'),
+  confirmDialog: document.querySelector('#confirm-dialog'),
+  confirmTitle: document.querySelector('#confirm-title'),
+  confirmMessage: document.querySelector('#confirm-message'),
+  confirmOk: document.querySelector('#confirm-ok'),
+  textDialog: document.querySelector('#text-dialog'),
+  textTitle: document.querySelector('#text-title'),
+  textBody: document.querySelector('#text-body'),
+  importFile: document.querySelector('#import-file')
+};
+
+function loadInitialProject() {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) {
+      return { project: createProject({ name: '未命名项目' }), fromStorage: false, notice: null };
+    }
+    return {
+      project: parseProjectJson(stored),
+      fromStorage: true,
+      notice: null
+    };
+  } catch (error) {
+    return {
+      project: createProject({ name: '未命名项目' }),
+      fromStorage: false,
+      notice: `读取本机项目失败：${formatError(error)}。已打开空白项目，未覆盖原有存储。`
+    };
+  }
+}
+
+const boot = loadInitialProject();
+const initialShot = boot.project.shots[0] || null;
+
+const state = {
+  project: boot.project,
+  activeView: 'script',
+  selectedShotId: initialShot?.id || null,
+  editorBaseRevision: initialShot?.revision || null,
+  editorDirty: false,
+  scriptDirty: false,
+  splitWarnings: [],
+  pendingResplit: null,
+  conflict: null,
+  blindSession: false,
+  blindQueue: [],
+  blindIndex: 0,
+  reveal: false,
+  attemptShotId: initialShot?.id || null,
+  attemptArm: 'B',
+  lastSavedAt: null,
+  fromStorage: boot.fromStorage
+};
+
+let scriptSaveTimer = null;
+let toastTimer = null;
+
+/* ---------------- 基础工具 ---------------- */
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+function formatError(error) {
+  if (error instanceof ProjectValidationError) {
+    return [error.message, ...error.errors.map((item) => `${item.path}: ${item.message}`)].join('\n');
+  }
+  return error?.message || String(error);
+}
+
+function formatTime(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return String(value || '');
+  }
+  return date.toLocaleString('zh-CN', {
+    hour12: false,
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+function fieldLabel(key) {
+  return FIELD_DEFS.find((definition) => definition.key === key)?.label || key;
+}
+
+function toast(message, type = 'info', duration = 3600) {
+  if (!dom.toast) {
+    return;
+  }
+  dom.toast.textContent = message;
+  dom.toast.className = `toast is-visible ${type}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    dom.toast.className = 'toast';
+  }, duration);
+}
+
+function askConfirm({ title, message, confirmLabel = '确认', danger = false }) {
+  return new Promise((resolve) => {
+    dom.confirmTitle.textContent = title;
+    dom.confirmMessage.textContent = message;
+    dom.confirmOk.textContent = confirmLabel;
+    dom.confirmOk.className = danger ? 'btn danger' : 'btn primary';
+    dom.confirmDialog.returnValue = 'cancel';
+    const onClose = () => {
+      dom.confirmDialog.removeEventListener('close', onClose);
+      resolve(dom.confirmDialog.returnValue === 'confirm');
+    };
+    dom.confirmDialog.addEventListener('close', onClose);
+    dom.confirmDialog.showModal();
+  });
+}
+
+function showTextDialog(title, text) {
+  dom.textTitle.textContent = title;
+  dom.textBody.textContent = text;
+  if (dom.textDialog.open) {
+    dom.textDialog.close();
+  }
+  dom.textDialog.showModal();
+}
+
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      return url.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function downloadText(text, filename, type = 'application/json') {
+  const blob = new Blob([text], { type: `${type};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    toast('已复制到剪贴板。', 'success');
+  } catch (error) {
+    toast(`复制失败：${error.message}`, 'error');
+  }
+}
+
+function safeFilePart(text) {
+  return (
+    String(text || '')
+      .replace(/[^\w\u4e00-\u9fa5.-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'frameforge'
+  );
+}
+
+function projectFileName() {
+  return `frameforge-${safeFilePart(state.project.name)}-${state.project.id.slice(-6)}.json`;
+}
+
+function scoreFileName() {
+  return `frameforge-score-${safeFilePart(state.project.name)}-${state.project.id.slice(-6)}.json`;
+}
+
+function reviewsFileName() {
+  return `frameforge-reviews-${safeFilePart(state.project.name)}-${state.project.id.slice(-6)}.jsonl`;
+}
+
+function currentShot() {
+  return state.selectedShotId ? getShot(state.project, state.selectedShotId) : null;
+}
+
+function ensureSelection() {
+  if (!state.project.shots.some((shot) => shot.id === state.selectedShotId)) {
+    state.selectedShotId = state.project.shots[0]?.id || null;
+  }
+  const shot = currentShot();
+  state.editorBaseRevision = shot?.revision || null;
+  state.editorDirty = false;
+  state.conflict = null;
+  if (!state.project.shots.some((shotItem) => shotItem.id === state.attemptShotId)) {
+    state.attemptShotId = state.selectedShotId;
+  }
+}
+
+function persist() {
+  try {
+    localStorage.setItem(STORAGE_KEY, serializeProject(state.project));
+    state.lastSavedAt = new Date();
+    state.fromStorage = true;
+    renderSaveStatus();
+  } catch (error) {
+    toast(`写入本机存储失败：${error.message}`, 'error', 6000);
+  }
+}
+
+function renderSaveStatus() {
+  if (state.lastSavedAt) {
+    dom.saveStatus.textContent = `已保存到本机 · ${formatTime(state.lastSavedAt)}`;
+  } else if (state.fromStorage) {
+    dom.saveStatus.textContent = '已载入本机项目';
+  } else {
+    dom.saveStatus.textContent = '尚未写入本机存储';
+  }
+}
+
+function flushScript() {
+  if (scriptSaveTimer) {
+    clearTimeout(scriptSaveTimer);
+    scriptSaveTimer = null;
+  }
+  const value = dom.scriptInput.value;
+  if (value !== state.project.scriptText) {
+    const result = setScriptText(state.project, value, { now: nowIso() });
+    if (result.ok) {
+      state.project = result.project;
+      persist();
+    }
+  }
+}
+
+/* ---------------- 顶部与导航 ---------------- */
+
+function renderHeader() {
+  if (document.activeElement !== dom.projectName) {
+    dom.projectName.value = state.project.name;
+  }
+  const targets = getTargetShotIds(state.project);
+  dom.projectMeta.innerHTML = [
+    `<span class="meta-chip">${state.project.shots.length} 镜</span>`,
+    `<span class="meta-chip">rules r${state.project.rules.revision}</span>`,
+    `<span class="meta-chip">已评 ${state.project.reviews.length} / ${state.project.attempts.length} 条</span>`,
+    `<span class="meta-chip">目标 ${targets.length} 镜</span>`
+  ].join('');
+  renderSaveStatus();
+}
+
+function renderTabs() {
+  document.querySelectorAll('.tab').forEach((tab) => {
+    const active = tab.dataset.tab === state.activeView;
+    tab.classList.toggle('is-active', active);
+    tab.setAttribute('aria-selected', String(active));
+  });
+  dom.viewScript.hidden = state.activeView !== 'script';
+  dom.viewShots.hidden = state.activeView !== 'shots';
+  dom.viewReview.hidden = state.activeView !== 'review';
+}
+
+function switchView(view) {
+  if (!['script', 'shots', 'review'].includes(view)) {
+    return;
+  }
+  state.activeView = view;
+  renderTabs();
+  if (view === 'script') {
+    renderScriptView();
+  } else if (view === 'shots') {
+    renderShotList();
+    if (!dom.editorPanel.querySelector('#shot-form')) {
+      renderShotEditor();
+    }
+    renderPacket();
+  } else if (view === 'review') {
+    if (!state.blindSession) {
+      renderReviewView();
+    }
+  }
+}
+
+/* ---------------- 剧本与拆镜 ---------------- */
+
+function renderScriptView() {
+  if (document.activeElement !== dom.scriptInput) {
+    dom.scriptInput.value = state.project.scriptText;
+  }
+  dom.scriptCount.textContent = `${dom.scriptInput.value.length} 字`;
+  dom.scriptHint.textContent = state.scriptDirty
+    ? '剧本有未拆镜修改，建议重新预览拆镜。'
+    : state.project.shots.length > 0
+      ? '可随时整本重拆；重拆会先给出预览，不会静默丢弃编辑。'
+      : '支持场标题、空行段落与句末标点；复制粘贴即可开始。';
+
+  const splitButton = document.querySelector('#btn-split');
+  if (splitButton) {
+    splitButton.textContent = state.project.shots.length > 0 ? '重新拆镜（先预览）' : '整本拆镜';
+  }
+
+  dom.shotCountChip.textContent = `${state.project.shots.length} 镜`;
+  renderSceneSummary();
+  renderScriptShotList();
+  renderSplitWarnings();
+
+  if (state.pendingResplit) {
+    renderResplitPreview();
+  } else {
+    dom.resplitPreview.hidden = true;
+    dom.resplitPreview.innerHTML = '';
+  }
+
+  const gotoButton = document.querySelector('[data-action="goto-shots"]');
+  if (gotoButton) {
+    gotoButton.disabled = state.project.shots.length === 0;
+  }
+}
+
+function renderSceneSummary() {
+  if (state.project.shots.length === 0) {
+    dom.splitSummary.innerHTML = '';
+    return;
+  }
+  const groups = new Map();
+  for (const shot of state.project.shots) {
+    const key = shot.sceneLabel || '未标注场景';
+    groups.set(key, (groups.get(key) || 0) + 1);
+  }
+  dom.splitSummary.innerHTML = [...groups.entries()]
+    .map(
+      ([label, count]) =>
+        `<span class="scene-chip">${esc(label)} <b>${count}</b> 镜</span>`
+    )
+    .join('');
+}
+
+function renderScriptShotList() {
+  if (state.project.shots.length === 0) {
+    dom.scriptShotList.innerHTML = `
+      <div class="empty-state">
+        <h3>还没有镜头</h3>
+        <p>粘贴剧本后点击「整本拆镜」。拆出的每个镜头都可以单独编辑、锁定和重抽。</p>
+      </div>`;
+    return;
+  }
+  dom.scriptShotList.innerHTML = state.project.shots
+    .map((shot, index) => {
+      const locked = shot.lockedFields.length
+        ? `<span class="mini-chip accent">锁定 ${shot.lockedFields.length}</span>`
+        : '';
+      return `
+        <button class="script-shot" type="button" data-action="open-shot" data-shot-id="${esc(shot.id)}">
+          <span class="script-shot-index">${String(index + 1).padStart(2, '0')}</span>
+          <span>
+            <span class="script-shot-title">${esc(shot.title)}</span>
+            <span class="script-shot-quote">${esc(shot.source.quote)}</span>
+            <span class="script-shot-meta">
+              <span>${esc(shot.fields.framing)}</span>
+              <span>${esc(shot.fields.camera)}</span>
+              <span>${shot.fields.durationSec} 秒</span>
+              <span>源 ${shot.source.start}–${shot.source.end}</span>
+              ${locked}
+            </span>
+          </span>
+        </button>`;
+    })
+    .join('');
+}
+
+function renderSplitWarnings() {
+  if (state.splitWarnings.length === 0) {
+    dom.splitWarnings.innerHTML = '';
+    return;
+  }
+  dom.splitWarnings.innerHTML = state.splitWarnings
+    .map((warning) => `<div class="warning-item">${esc(warning)}</div>`)
+    .join('');
+}
+
+function renderResplitPreview() {
+  const preview = state.pendingResplit;
+  if (!preview) {
+    dom.resplitPreview.hidden = true;
+    return;
+  }
+  const kindLabel = { keep: '保留', add: '新增', remove: '移除' };
+  const items = preview.items
+    .map((item) => {
+      const label = kindLabel[item.kind] || item.kind;
+      let extra = '';
+      if (item.kind === 'remove' && item.edited) {
+        extra = '（含既有编辑）';
+      } else if (item.kind === 'keep' && item.sourceChanged) {
+        extra = '（原文位置已更新）';
+      }
+      const title = item.title || item.previousTitle || item.existingId || '';
+      return `<div class="resplit-item resplit-item-${item.kind}">
+        <span class="resplit-tag">${label}</span>
+        <span>${esc(title)}${extra}</span>
+      </div>`;
+    })
+    .join('');
+  const warning = preview.requiresConfirmation
+    ? `<div class="warning-item error">有 ${preview.counts.remove} 个镜头无法匹配到新结构，应用后将被移除。请确认这些内容可以放弃，或先返回调整剧本。</div>`
+    : '';
+  dom.resplitPreview.hidden = false;
+  dom.resplitPreview.innerHTML = `
+    <h3>重拆预览</h3>
+    <div class="resplit-counts">
+      <span>保留 <b>${preview.counts.keep}</b></span>
+      <span>新增 <b>${preview.counts.add}</b></span>
+      <span>移除 <b>${preview.counts.remove}</b></span>
+    </div>
+    ${warning}
+    <div class="resplit-items">${items || '<span class="hint">没有结构变化。</span>'}</div>
+    <div class="resplit-actions">
+      <button class="btn primary small" type="button" data-action="apply-resplit">
+        ${preview.requiresConfirmation ? '确认移除并应用重拆' : '应用重拆'}
+      </button>
+      <button class="btn ghost small" type="button" data-action="cancel-resplit">取消</button>
+    </div>`;
+}
+
+async function doSplit() {
+  flushScript();
+  const script = dom.scriptInput.value;
+  if (!script.trim()) {
+    toast('剧本为空，无法拆镜。', 'error');
+    return;
+  }
+  if (state.project.shots.length === 0) {
+    const { shots, warnings } = splitScript(script, { now: nowIso() });
+    state.splitWarnings = warnings;
+    if (shots.length === 0) {
+      state.scriptDirty = false;
+      persist();
+      renderScriptView();
+      toast('没有拆出镜头，请检查剧本是否包含正文。', 'error');
+      return;
+    }
+    state.project = {
+      ...state.project,
+      shots,
+      rules: { ...state.project.rules, targetShotIds: [] },
+      updatedAt: nowIso()
+    };
+    state.selectedShotId = shots[0].id;
+    state.attemptShotId = shots[0].id;
+    state.editorBaseRevision = shots[0].revision;
+    state.editorDirty = false;
+    state.scriptDirty = false;
+    state.pendingResplit = null;
+    persist();
+    renderAll();
+    toast(`已拆出 ${shots.length} 个镜头，可进入镜头工作台检查。`, 'success');
+    return;
+  }
+
+  const result = previewResplit(state.project, { now: nowIso() });
+  if (!result.ok) {
+    toast(result.message || '重拆预览失败。', 'error');
+    return;
+  }
+  state.pendingResplit = result.preview;
+  state.splitWarnings = result.preview.warnings || [];
+  state.scriptDirty = false;
+  persist();
+  renderScriptView();
+  dom.resplitPreview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  toast('已生成重拆预览，请确认保留 / 新增 / 移除项。', 'info', 4200);
+}
+
+function doApplyResplit() {
+  const result = applyResplit(state.project, { now: nowIso(), confirmRemove: true });
+  if (!result.ok) {
+    toast(result.message || '应用重拆失败。', 'error');
+    return;
+  }
+  state.project = result.project;
+  state.pendingResplit = null;
+  state.splitWarnings = result.report.warnings || [];
+  state.scriptDirty = false;
+  ensureSelection();
+  persist();
+  renderAll();
+  toast(
+    `重拆完成：保留 ${result.report.kept}，新增 ${result.report.added}，移除 ${result.report.removed}。`,
+    'success'
+  );
+}
+
+async function doLoadSample() {
+  const hasContent = state.project.scriptText.trim() || state.project.shots.length > 0;
+  if (hasContent) {
+    const confirmed = await askConfirm({
+      title: '载入样例剧本',
+      message:
+        '将用内置样例覆盖当前剧本原文。已有镜头不会自动删除；如需同步结构，请之后点击「重新拆镜（先预览）」。',
+      confirmLabel: '载入样例'
+    });
+    if (!confirmed) {
+      return;
+    }
+  }
+  const result = setScriptText(state.project, SAMPLE_SCRIPT, { now: nowIso() });
+  if (!result.ok) {
+    toast(result.message, 'error');
+    return;
+  }
+  state.project = result.project;
+  state.scriptDirty = true;
+  persist();
+  renderScriptView();
+  toast('样例剧本已载入，点击「重新拆镜（先预览）」生成镜头。', 'success');
+}
+
+/* ---------------- 镜头列表 ---------------- */
+
+function renderShotList() {
+  const query = dom.shotSearch.value.trim().toLowerCase();
+  const shots = state.project.shots.filter((shot) => {
+    if (!query) {
+      return true;
+    }
+    return [shot.title, shot.sceneLabel, shot.source.quote, shot.fields.subject]
+      .join(' ')
+      .toLowerCase()
+      .includes(query);
+  });
+  dom.shotListCount.textContent = query
+    ? `${shots.length}/${state.project.shots.length}`
+    : String(state.project.shots.length);
+
+  if (state.project.shots.length === 0) {
+    dom.shotList.innerHTML = '<div class="empty-state"><p>还没有镜头，请先在「剧本与拆镜」生成。</p></div>';
+    return;
+  }
+  if (shots.length === 0) {
+    dom.shotList.innerHTML = '<div class="empty-state"><p>没有匹配的镜头。</p></div>';
+    return;
+  }
+  dom.shotList.innerHTML = shots
+    .map((shot) => {
+      const active = shot.id === state.selectedShotId;
+      const lockText = shot.lockedFields.length ? `锁 ${shot.lockedFields.length}` : '';
+      return `
+        <button class="shot-item ${active ? 'is-active' : ''}" type="button"
+          data-action="select-shot" data-shot-id="${esc(shot.id)}">
+          <span class="shot-item-head">
+            <span class="shot-item-title">${esc(shot.title)}</span>
+            <span class="shot-rev">r${shot.revision}</span>
+          </span>
+          <span class="shot-item-meta">
+            <span>${esc(shot.sceneLabel || '未标注场景')}</span>
+            ${lockText ? `<span class="mini-chip accent">${lockText}</span>` : ''}
+            <span>${esc(shot.fields.framing)}</span>
+          </span>
+        </button>`;
+    })
+    .join('');
+}
+
+async function selectShot(shotId) {
+  if (!shotId || shotId === state.selectedShotId) {
+    return true;
+  }
+  if (state.editorDirty) {
+    const confirmed = await askConfirm({
+      title: '切换镜头',
+      message: '当前镜头有尚未保存的表单修改，切换后会丢失。继续切换？',
+      confirmLabel: '放弃修改并切换',
+      danger: true
+    });
+    if (!confirmed) {
+      return false;
+    }
+  }
+  state.selectedShotId = shotId;
+  state.editorDirty = false;
+  state.conflict = null;
+  renderShotList();
+  renderShotEditor();
+  renderPacket();
+  return true;
+}
+
+/* ---------------- 镜头编辑器 ---------------- */
+
+function renderShotEditor() {
+  const shot = currentShot();
+  if (!shot) {
+    state.editorBaseRevision = null;
+    dom.editorPanel.innerHTML = `
+      <div class="editor-empty">
+        <h3>请选择镜头</h3>
+        <p>先在「剧本与拆镜」生成镜头，或从左侧列表选择一个镜头开始编辑。</p>
+      </div>`;
+    return;
+  }
+  state.editorBaseRevision = shot.revision;
+  state.editorDirty = false;
+  state.conflict = null;
+
+  const fieldRows = FIELD_DEFS.map((definition) => {
+    const locked = shot.lockedFields.includes(definition.key);
+    const spanTwo =
+      definition.type === 'textarea' || definition.key === 'subject' ? ' span-2' : '';
+    return `
+      <div class="field-row${spanTwo}${locked ? ' is-locked' : ''}" data-field-row="${definition.key}">
+        <div class="field-label">
+          <span>${esc(definition.label)}</span>
+          <button type="button" class="lock-toggle" data-action="toggle-lock"
+            data-lock="${definition.key}" aria-pressed="${locked}">
+            ${locked ? '已锁定' : '锁定'}
+          </button>
+        </div>
+        ${renderFieldControl(definition, shot.fields[definition.key])}
+        <p class="field-hint">${esc(definition.hint)}</p>
+      </div>`;
+  }).join('');
+
+  const checkRows = shot.checks
+    .map(
+      (check) => `
+      <div class="check-row" data-check-id="${esc(check.id)}">
+        <input class="check-label" type="text" value="${esc(check.label)}" maxlength="80"
+          aria-label="验收 check 描述" />
+        <button type="button" class="remove-check" data-action="remove-check">移除</button>
+      </div>`
+    )
+    .join('');
+
+  const assetRows =
+    state.project.assets.length > 0
+      ? state.project.assets
+          .map((asset) => {
+            const checked = shot.referenceIds.includes(asset.id);
+            return `
+              <label class="asset-item">
+                <input class="ref-checkbox" type="checkbox" value="${esc(asset.id)}" ${checked ? 'checked' : ''} />
+                <span class="asset-name">${esc(asset.name)}</span>
+                ${asset.value ? `<span class="asset-value">${esc(asset.value)}</span>` : ''}
+              </label>`;
+          })
+          .join('')
+      : '<p class="hint">还没有参考资产。可在下方新建，仅本镜勾选的资产会进入 packet。</p>';
+
+  const history = shot.history
+    .slice()
+    .reverse()
+    .map(
+      (entry) => `
+      <li class="history-item">
+        <b>r${entry.revision}</b>
+        <span>${esc(entry.reason)}</span>
+        <span>${esc(formatTime(entry.changedAt))}</span>
+        <span>主体：${esc(entry.fields.subject || '—')}</span>
+      </li>`
+    )
+    .join('');
+
+  dom.editorPanel.innerHTML = `
+    <form id="shot-form" class="shot-form" novalidate>
+      <div class="editor-head">
+        <div>
+          <p class="eyebrow">${esc(shot.sceneLabel || '未标注场景')}</p>
+          <h2>${esc(shot.title)}</h2>
+          <span class="hint">revision r${shot.revision} · ${esc(
+            STATUS_LABELS[shot.status] || shot.status
+          )} · 原文 ${shot.source.start}–${shot.source.end}</span>
+        </div>
+        <div class="editor-head-actions">
+          <span class="status-label">锁定 ${shot.lockedFields.length} 项</span>
+          <button class="btn warn small" type="button" data-action="reroll">
+            重抽未锁定字段
+          </button>
+        </div>
+      </div>
+      <div id="editor-conflict"></div>
+
+      <label class="field-title">
+        <span>镜头标题</span>
+        <input id="shot-title-input" type="text" maxlength="80" value="${esc(shot.title)}" />
+      </label>
+
+      <div class="field-grid">${fieldRows}</div>
+
+      <div class="checks-block">
+        <div class="block-head">
+          <h3>验收 checks（盲评逐项判定）</h3>
+          <button class="btn ghost small" type="button" data-action="add-check">新增 check</button>
+        </div>
+        <div class="checks-list">${checkRows}</div>
+      </div>
+
+      <div class="assets-block">
+        <div class="block-head">
+          <h3>参考资产</h3>
+          <span class="hint">仅勾选项进入本镜 packet</span>
+        </div>
+        <div class="asset-list">${assetRows}</div>
+        <div class="asset-add">
+          <input id="new-asset-name" type="text" maxlength="60" placeholder="资产名称，如角色定妆照" />
+          <input id="new-asset-value" type="text" maxlength="200" placeholder="URL 或项目内相对路径（可空）" />
+          <button class="btn ghost small" type="button" data-action="add-asset">新建并关联</button>
+        </div>
+      </div>
+
+      <details class="history-block">
+        <summary>版本历史（${shot.history.length} 条，保留旧版本字段）</summary>
+        <ol class="history-list">${history}</ol>
+      </details>
+
+      <div class="form-footer">
+        <span class="hint">保存会写入 revision r${shot.revision + 1} 并保留旧字段；锁定项在重抽/重拆时保持原值。</span>
+        <button class="btn primary" type="submit">保存镜头（r${shot.revision} → r${
+          shot.revision + 1
+        }）</button>
+      </div>
+    </form>`;
+}
+
+function renderFieldControl(definition, value) {
+  const common = `class="field-input" data-field="${definition.key}"`;
+  if (definition.type === 'select') {
+    const options = definition.options
+      .map(
+        (option) =>
+          `<option value="${esc(option)}" ${option === value ? 'selected' : ''}>${esc(
+            option
+          )}</option>`
+      )
+      .join('');
+    return `<select ${common}>${options}</select>`;
+  }
+  if (definition.type === 'textarea') {
+    const rows = definition.key === 'notes' || definition.key === 'negative' ? 2 : 3;
+    return `<textarea ${common} rows="${rows}">${esc(value ?? '')}</textarea>`;
+  }
+  if (definition.type === 'number') {
+    return `<input ${common} type="number" min="${definition.min}" max="${definition.max}" step="1" value="${esc(
+      value
+    )}" />`;
+  }
+  return `<input ${common} type="text" value="${esc(value ?? '')}" placeholder="${esc(
+    definition.placeholder || ''
+  )}" />`;
+}
+
+function collectShotForm() {
+  const form = document.querySelector('#shot-form');
+  if (!form) {
+    return null;
+  }
+  const fields = {};
+  for (const definition of FIELD_DEFS) {
+    const input = form.querySelector(`[data-field="${definition.key}"]`);
+    if (!input) {
+      continue;
+    }
+    if (definition.type === 'number') {
+      const raw = input.value.trim();
+      fields[definition.key] = raw === '' ? Number.NaN : Number(raw);
+    } else {
+      fields[definition.key] = input.value;
+    }
+  }
+  const checks = [...form.querySelectorAll('.check-row')].map((row) => ({
+    id: row.dataset.checkId,
+    label: row.querySelector('.check-label').value
+  }));
+  const lockedFields = [...form.querySelectorAll('.lock-toggle[aria-pressed="true"]')].map(
+    (button) => button.dataset.lock
+  );
+  const referenceIds = [...form.querySelectorAll('.ref-checkbox:checked')].map(
+    (checkbox) => checkbox.value
+  );
+  const title = form.querySelector('#shot-title-input').value;
+  return { fields, checks, lockedFields, referenceIds, title };
+}
+
+function showConflict(conflict) {
+  state.conflict = {
+    shotId: conflict.shotId,
+    actualRevision: conflict.actualRevision
+  };
+  const target = document.querySelector('#editor-conflict');
+  if (!target) {
+    toast(conflict.message || '保存冲突。', 'error');
+    return;
+  }
+  const differences = conflict.differences || [];
+  const rows =
+    differences.length > 0
+      ? differences
+          .map(
+            (item) => `
+            <tr>
+              <td>${esc(fieldLabel(item.key))}</td>
+              <td>${esc(item.before)}</td>
+              <td>${esc(item.after)}</td>
+            </tr>`
+          )
+          .join('')
+      : '<tr><td colspan="3">字段值无差异，可能只有锁定项 / checks / 标题发生变化。</td></tr>';
+  target.innerHTML = `
+    <div class="conflict-box">
+      <h3>保存冲突：镜头已在他处更新</h3>
+      <p>你基于 revision ${conflict.expectedRevision}，当前已是 revision ${conflict.actualRevision}。系统已拒绝覆盖，请对照后选择重新加载或明确覆盖。</p>
+      <table class="conflict-table">
+        <thead><tr><th>字段</th><th>当前已保存值</th><th>你的表单值</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="conflict-actions">
+        <button class="btn ghost small" type="button" data-action="reload-shot">重新加载最新版本</button>
+        <button class="btn danger small" type="button" data-action="force-save">以最新 revision 覆盖保存</button>
+      </div>
+    </div>`;
+  toast('检测到 revision 冲突，已阻止覆盖。', 'error', 5200);
+}
+
+function handleSaveShot() {
+  const shot = currentShot();
+  const patch = collectShotForm();
+  if (!shot || !patch) {
+    return;
+  }
+  const result = updateShot(state.project, shot.id, patch, {
+    expectedRevision: state.editorBaseRevision ?? shot.revision,
+    now: nowIso()
+  });
+  if (!result.ok) {
+    if (result.code === 'revision-conflict') {
+      showConflict(result.conflict);
+    } else {
+      toast(result.message, 'error', 5200);
+    }
+    return;
+  }
+  state.project = result.project;
+  state.editorBaseRevision = result.shot.revision;
+  state.editorDirty = false;
+  state.conflict = null;
+  persist();
+  renderAll();
+  toast(`镜头已保存为 revision r${result.shot.revision}。`, 'success');
+}
+
+async function doForceSave() {
+  const shot = currentShot();
+  const patch = collectShotForm();
+  if (!shot || !patch || !state.conflict) {
+    return;
+  }
+  const result = updateShot(state.project, shot.id, patch, {
+    expectedRevision: state.conflict.actualRevision,
+    now: nowIso()
+  });
+  if (!result.ok) {
+    if (result.code === 'revision-conflict') {
+      showConflict(result.conflict);
+    } else {
+      toast(result.message, 'error');
+    }
+    return;
+  }
+  state.project = result.project;
+  state.editorBaseRevision = result.shot.revision;
+  state.editorDirty = false;
+  state.conflict = null;
+  persist();
+  renderAll();
+  toast(`已按最新 revision 覆盖保存为 r${result.shot.revision}。`, 'success');
+}
+
+function doReloadShot() {
+  state.conflict = null;
+  state.editorDirty = false;
+  renderShotEditor();
+  renderPacket();
+  toast('已重新加载镜头最新版本。', 'info');
+}
+
+async function doReroll() {
+  const shot = currentShot();
+  const patch = collectShotForm();
+  if (!shot || !patch) {
+    return;
+  }
+  const unlocked = FIELD_KEYS.length - patch.lockedFields.length;
+  if (unlocked <= 0) {
+    toast('所有字段都已锁定，无法重抽。请先解锁至少一个字段。', 'error');
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: '重抽未锁定字段',
+    message: `当前表单会先保存，然后基于原文重抽 ${unlocked} 个未锁定字段；已锁定的 ${patch.lockedFields.length} 个字段保持原值。其他镜头不受影响。`,
+    confirmLabel: '保存并重抽'
+  });
+  if (!confirmed) {
+    return;
+  }
+
+  const saved = updateShot(state.project, shot.id, patch, {
+    expectedRevision: state.editorBaseRevision ?? shot.revision,
+    now: nowIso()
+  });
+  if (!saved.ok) {
+    if (saved.code === 'revision-conflict') {
+      showConflict(saved.conflict);
+    } else {
+      toast(saved.message, 'error');
+    }
+    return;
+  }
+  state.project = saved.project;
+  state.editorBaseRevision = saved.shot.revision;
+  state.editorDirty = false;
+  persist();
+
+  const result = rerollShot(state.project, shot.id, {
+    expectedRevision: saved.shot.revision,
+    now: nowIso()
+  });
+  if (!result.ok) {
+    renderAll();
+    toast(result.message, 'error', 5200);
+    return;
+  }
+  state.project = result.project;
+  state.editorBaseRevision = result.shot.revision;
+  persist();
+  renderAll();
+  const changedLabels = result.changedFields
+    .slice(0, 4)
+    .map((item) => fieldLabel(item.key))
+    .join('、');
+  toast(
+    `已重抽为 r${result.shot.revision}，变化字段：${changedLabels}${
+      result.changedFields.length > 4 ? ' 等' : ''
+    }。`,
+    'success',
+    5200
+  );
+}
+
+function doAddCheck() {
+  const list = document.querySelector('.checks-list');
+  if (!list) {
+    return;
+  }
+  const id = createId('check');
+  const row = document.createElement('div');
+  row.className = 'check-row';
+  row.dataset.checkId = id;
+  row.innerHTML = `
+    <input class="check-label" type="text" value="" maxlength="80" placeholder="描述一个可人工观察的通过条件" aria-label="验收 check 描述" />
+    <button type="button" class="remove-check" data-action="remove-check">移除</button>`;
+  list.appendChild(row);
+  row.querySelector('input').focus();
+  state.editorDirty = true;
+}
+
+function doRemoveCheck(button) {
+  const row = button.closest('.check-row');
+  const list = document.querySelector('.checks-list');
+  if (!row || !list) {
+    return;
+  }
+  if (list.querySelectorAll('.check-row').length <= 1) {
+    toast('至少保留一条 check。', 'error');
+    return;
+  }
+  row.remove();
+  state.editorDirty = true;
+}
+
+async function doAddAsset() {
+  const shot = currentShot();
+  if (!shot) {
+    return;
+  }
+  const name = document.querySelector('#new-asset-name')?.value.trim() || '';
+  const value = document.querySelector('#new-asset-value')?.value.trim() || '';
+  if (!name) {
+    toast('请填写参考资产名称。', 'error');
+    return;
+  }
+  const assetResult = addAsset(state.project, { name, value, now: nowIso() });
+  if (!assetResult.ok) {
+    toast(assetResult.message, 'error');
+    return;
+  }
+  state.project = assetResult.project;
+  const patch = collectShotForm();
+  const checked = patch ? [...patch.referenceIds] : [];
+  if (!checked.includes(assetResult.asset.id)) {
+    checked.push(assetResult.asset.id);
+  }
+  const result = updateShot(
+    state.project,
+    shot.id,
+    { ...patch, referenceIds: checked },
+    { expectedRevision: state.editorBaseRevision ?? shot.revision, now: nowIso() }
+  );
+  if (!result.ok) {
+    persist();
+    renderHeader();
+    if (result.code === 'revision-conflict') {
+      showConflict(result.conflict);
+    } else {
+      toast(result.message, 'error');
+    }
+    return;
+  }
+  state.project = result.project;
+  state.editorBaseRevision = result.shot.revision;
+  state.editorDirty = false;
+  persist();
+  renderAll();
+  toast(`参考资产已创建并关联到本镜（r${result.shot.revision}）。`, 'success');
+}
+
+/* ---------------- packet ---------------- */
+
+function compileForSelected() {
+  const shot = currentShot();
+  if (!shot) {
+    return null;
+  }
+  try {
+    return compilePacket(state.project, shot);
+  } catch (error) {
+    return { error };
+  }
+}
+
+function renderPacket() {
+  const shot = currentShot();
+  if (!shot) {
+    dom.packetPanel.innerHTML = `
+      <div class="packet-head"><div><p class="eyebrow">MODEL INPUT</p><h2>模型输入 packet</h2></div></div>
+      <div class="packet-empty">选择镜头后查看可复制的 JSON。</div>`;
+    return;
+  }
+  const packet = compileForSelected();
+  if (!packet || packet.error) {
+    dom.packetPanel.innerHTML = `
+      <div class="packet-head"><div><p class="eyebrow">MODEL INPUT</p><h2>模型输入 packet</h2></div></div>
+      <div class="warning-item error">编译失败：${esc(packet?.error?.message || '未知错误')}</div>`;
+    return;
+  }
+  const warnings = packet.warnings
+    .map((warning) => `<div class="warning-item">${esc(warning)}</div>`)
+    .join('');
+  dom.packetPanel.innerHTML = `
+    <div class="packet-head">
+      <div>
+        <p class="eyebrow">MODEL INPUT</p>
+        <h2>模型输入 packet</h2>
+      </div>
+      <span class="chip">r${packet.shotRevision}</span>
+    </div>
+    <div class="packet-meta">
+      <span class="mini-chip">profile ${esc(packet.profileId)} v${
+        packet.parameters.profileVersion
+      }</span>
+      <span class="mini-chip">rules r${packet.rulesRevision}</span>
+      <span class="mini-chip">${packet.referenceIds.length} 个参考资产</span>
+      <span class="mini-chip ${packet.warnings.length ? 'accent' : ''}">${packet.warnings.length} 条警告</span>
+    </div>
+    <div class="packet-actions">
+      <button class="btn ghost small" type="button" data-action="copy-packet">复制 JSON</button>
+      <button class="btn ghost small" type="button" data-action="download-packet">下载 JSON</button>
+      <button class="btn ghost small" type="button" data-action="copy-prompt">复制 prompt</button>
+    </div>
+    <p class="hint">packet 基于已保存的 r${shot.revision}。表单中未保存的修改不会进入此处。</p>
+    ${warnings}
+    <pre class="packet-json">${esc(packetToJson(packet))}</pre>`;
+}
+
+function doCopyPacket() {
+  const packet = compileForSelected();
+  if (!packet || packet.error) {
+    toast('packet 编译失败，无法复制。', 'error');
+    return;
+  }
+  copyText(packetToJson(packet));
+}
+
+function doDownloadPacket() {
+  const packet = compileForSelected();
+  if (!packet || packet.error) {
+    toast('packet 编译失败，无法下载。', 'error');
+    return;
+  }
+  downloadText(packetToJson(packet), packetFileName(packet), 'application/json');
+  toast('packet JSON 已开始下载。', 'success');
+}
+
+function doCopyPrompt() {
+  const packet = compileForSelected();
+  if (!packet || packet.error) {
+    toast('prompt 编译失败，无法复制。', 'error');
+    return;
+  }
+  copyText(packet.prompt);
+}
+
+/* ---------------- 样片登记 ---------------- */
+
+function sampleHtml(sample) {
+  if (!sample || sample.kind === 'none' || !sample.value) {
+    return '<span class="muted">无样片（仅输入对照）</span>';
+  }
+  if (sample.kind === 'url') {
+    const safe = safeHttpUrl(sample.value);
+    if (safe) {
+      return `<a class="sample-link" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">打开样片</a>`;
+    }
+    return `<span class="mono">${esc(sample.value)}</span>`;
+  }
+  return `<span class="mono">${esc(sample.value)}</span> <span class="hint">本地文件引用</span>`;
+}
+
+function statusBadge(review) {
+  if (!review) {
+    return '<span class="badge pending">待盲评</span>';
+  }
+  return review.overall === 'hit'
+    ? '<span class="badge hit">命中</span>'
+    : '<span class="badge miss">未命中</span>';
+}
+
+function armBadge(arm) {
+  return `<span class="badge ${arm === 'B' ? 'arm-b' : 'arm-a'}">${esc(ARM_LABELS[arm] || arm)}</span>`;
+}
+
+function renderReviewView() {
+  if (state.project.shots.length === 0) {
+    state.blindSession = false;
+    state.blindQueue = [];
+    state.blindIndex = 0;
+    dom.reviewRoot.innerHTML = `
+      <section class="review-section">
+        <div class="empty-state">
+          <h3>还没有可评审的镜头</h3>
+          <p>先在「剧本与拆镜」生成镜头，再登记 A/B 样片并进行盲评。</p>
+          <button class="btn primary" type="button" data-action="goto-script">前往拆镜</button>
+        </div>
+      </section>`;
+    return;
+  }
+
+  if (
+    state.blindSession &&
+    state.blindQueue.length > 0 &&
+    state.blindIndex < state.blindQueue.length
+  ) {
+    renderBlindOnly();
+    return;
+  }
+
+  state.blindSession = false;
+  dom.reviewRoot.innerHTML = `
+    <div class="review-root">
+      <section class="review-section" id="attempt-section"></section>
+      <div class="review-grid">
+        <section class="review-section" id="blind-section"></section>
+        <section class="review-section" id="reveal-section"></section>
+      </div>
+      <section class="review-section" id="stats-section"></section>
+    </div>`;
+  renderAttemptSection();
+  renderBlindSection();
+  renderRevealSection();
+  renderStatsSection();
+}
+
+function renderAttemptSection() {
+  const target = document.querySelector('#attempt-section');
+  if (!target) {
+    return;
+  }
+  let shotId = state.attemptShotId;
+  if (!state.project.shots.some((shot) => shot.id === shotId)) {
+    shotId = state.selectedShotId || state.project.shots[0].id;
+    state.attemptShotId = shotId;
+  }
+  const arm = state.attemptArm === 'A' ? 'A' : 'B';
+  const shot = getShot(state.project, shotId);
+  const take = nextTakeNumber(state.project, shotId, arm);
+  const packet = arm === 'B' && shot ? safeCompile(shot.id) : null;
+  const preview =
+    arm === 'A'
+      ? state.project.scriptText.trim() || '（剧本为空）'
+      : packet && !packet.error
+        ? packet.prompt
+        : '（packet 编译失败）';
+  const packetHint =
+    arm === 'B' && packet && !packet.error && packet.warnings.length > 0
+      ? `packet 有 ${packet.warnings.length} 条警告，建议先回镜头工作台补全。`
+      : arm === 'B'
+        ? 'B 组在登记时冻结当前 packet 快照，便于之后审计。'
+        : 'A 组使用整本剧本原文作为唯一输入。';
+
+  const options = state.project.shots
+    .map(
+      (item) =>
+        `<option value="${esc(item.id)}" ${item.id === shotId ? 'selected' : ''}>${esc(
+          item.title
+        )}</option>`
+    )
+    .join('');
+
+  const rows = state.project.attempts
+    .slice()
+    .reverse()
+    .map((attempt) => {
+      const itemShot = getShot(state.project, attempt.shotId);
+      const review = state.project.reviews.find((entry) => entry.attemptId === attempt.id);
+      return `
+        <tr>
+          <td>${esc(itemShot?.title || '未知镜头')}</td>
+          <td>${armBadge(attempt.arm)}</td>
+          <td class="mono">take ${attempt.take}</td>
+          <td>${sampleHtml(attempt.sample)}</td>
+          <td>${statusBadge(review)}${
+            review ? `<div class="hint mono">${esc(review.blindId)}</div>` : ''
+          }</td>
+          <td class="actions">
+            <button class="btn ghost small" type="button" data-action="view-source"
+              data-attempt-id="${esc(attempt.id)}">查看输入</button>
+            ${
+              review
+                ? ''
+                : `<button class="btn ghost small danger-text" type="button" data-action="delete-attempt"
+                    data-attempt-id="${esc(attempt.id)}">删除</button>`
+            }
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  target.innerHTML = `
+    <div class="review-section-head">
+      <div>
+        <p class="eyebrow">SAMPLES</p>
+        <h2>登记样片</h2>
+        <p class="hint">A = 原剧本直投对照组；B = 拆镜输入组。样片可留空、填 URL 或本地文件名，系统只记录引用，不上传、不生成视频。</p>
+      </div>
+      <span class="chip">${state.project.attempts.length} 条</span>
+    </div>
+    <form id="attempt-form" class="attempt-form" novalidate>
+      <div class="form-grid">
+        <label class="field">
+          <span>镜头</span>
+          <select id="attempt-shot">${options}</select>
+        </label>
+        <fieldset class="arm-choice">
+          <legend>组别</legend>
+          <div class="arm-options">
+            <label class="arm-option"><input type="radio" name="attempt-arm" value="A" ${
+              arm === 'A' ? 'checked' : ''
+            } /> A 原剧本</label>
+            <label class="arm-option"><input type="radio" name="attempt-arm" value="B" ${
+              arm === 'B' ? 'checked' : ''
+            } /> B 拆镜输入</label>
+          </div>
+        </fieldset>
+        <label class="field">
+          <span>take</span>
+          <input id="attempt-take" type="number" min="1" step="1" value="${take}" />
+        </label>
+        <label class="field">
+          <span>样片类型</span>
+          <select id="attempt-sample-kind">
+            <option value="none">无样片</option>
+            <option value="url">URL</option>
+            <option value="file">本地文件名</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>样片引用</span>
+          <input id="attempt-sample-value" type="text" maxlength="300" disabled
+            placeholder="选择类型后填写" />
+        </label>
+        <label class="field full">
+          <span>实际输入预览（只读，登记时固化）</span>
+          <textarea id="attempt-source" class="attempt-source" readonly>${esc(preview)}</textarea>
+        </label>
+      </div>
+      <div class="form-row">
+        <button class="btn primary" type="submit">登记样例</button>
+        <span class="hint" id="attempt-hint">${esc(packetHint)}</span>
+      </div>
+    </form>
+    <div class="table-wrap" style="margin-top: 16px">
+      ${
+        state.project.attempts.length === 0
+          ? '<div class="empty-state" style="min-height: 140px"><p>尚未登记样片。先跑至少一条 A 组和 B 组，才能做对照盲评。</p></div>'
+          : `<table class="data-table">
+              <thead><tr><th>镜头</th><th>组别</th><th>take</th><th>样片</th><th>盲评</th><th>操作</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>`
+      }
+    </div>`;
+}
+
+function safeCompile(shotId) {
+  try {
+    return compilePacket(state.project, shotId);
+  } catch (error) {
+    return { error };
+  }
+}
+
+function updateAttemptDraft({ resetTake = true } = {}) {
+  const form = document.querySelector('#attempt-form');
+  if (!form) {
+    return;
+  }
+  const shotSelect = form.querySelector('#attempt-shot');
+  const armInput = form.querySelector('input[name="attempt-arm"]:checked');
+  const takeInput = form.querySelector('#attempt-take');
+  const source = form.querySelector('#attempt-source');
+  const hint = form.querySelector('#attempt-hint');
+  if (!shotSelect || !armInput || !takeInput || !source) {
+    return;
+  }
+  const shotId = shotSelect.value;
+  const arm = armInput.value;
+  state.attemptShotId = shotId;
+  state.attemptArm = arm;
+  if (resetTake) {
+    takeInput.value = nextTakeNumber(state.project, shotId, arm);
+  }
+  if (arm === 'A') {
+    source.value = state.project.scriptText.trim() || '（剧本为空）';
+    if (hint) {
+      hint.textContent = 'A 组使用整本剧本原文作为唯一输入。';
+    }
+    return;
+  }
+  const packet = safeCompile(shotId);
+  if (!packet || packet.error) {
+    source.value = '（packet 编译失败）';
+    if (hint) {
+      hint.textContent = 'packet 编译失败，请检查镜头字段。';
+    }
+    return;
+  }
+  source.value = packet.prompt;
+  if (hint) {
+    hint.textContent = packet.warnings.length
+      ? `packet 有 ${packet.warnings.length} 条警告，建议先回镜头工作台补全。`
+      : 'B 组在登记时冻结当前 packet 快照，便于之后审计。';
+  }
+}
+
+function updateSampleField() {
+  const kind = document.querySelector('#attempt-sample-kind');
+  const value = document.querySelector('#attempt-sample-value');
+  if (!kind || !value) {
+    return;
+  }
+  const disabled = kind.value === 'none';
+  value.disabled = disabled;
+  value.placeholder =
+    kind.value === 'url'
+      ? 'https://…（仅作引用，不自动打开）'
+      : kind.value === 'file'
+        ? '例：runway-b-shot03-take1.mp4'
+        : '选择类型后填写';
+}
+
+function handleAttemptRegister() {
+  const form = document.querySelector('#attempt-form');
+  if (!form) {
+    return;
+  }
+  const shotId = form.querySelector('#attempt-shot').value;
+  const arm = form.querySelector('input[name="attempt-arm"]:checked')?.value;
+  const takeRaw = form.querySelector('#attempt-take').value.trim();
+  const take = takeRaw === '' ? undefined : Number(takeRaw);
+  const kind = form.querySelector('#attempt-sample-kind').value;
+  const value = form.querySelector('#attempt-sample-value').value.trim();
+  const result = registerAttempt(state.project, {
+    shotId,
+    arm,
+    take,
+    sample: kind === 'none' ? { kind: 'none' } : { kind, value },
+    now: nowIso()
+  });
+  if (!result.ok) {
+    toast(result.message, 'error', 5000);
+    return;
+  }
+  state.project = result.project;
+  state.attemptShotId = shotId;
+  state.attemptArm = arm;
+  persist();
+  renderHeader();
+  renderAttemptSection();
+  if (!state.blindSession) {
+    renderBlindSection();
+  }
+  renderRevealSection();
+  renderStatsSection();
+  const warningCount = result.attempt.packetSnapshot?.warnings?.length || 0;
+  toast(
+    `已登记 ${ARM_LABELS[arm]} · take ${result.attempt.take}${
+      warningCount ? `；packet 有 ${warningCount} 条警告` : ''
+    }。`,
+    'success',
+    4200
+  );
+}
+
+/* ---------------- 盲评 ---------------- */
+
+function renderBlindOnly() {
+  const item = state.blindQueue[state.blindIndex];
+  if (!item) {
+    state.blindSession = false;
+    renderReviewView();
+    return;
+  }
+  const progress = Math.round((state.blindIndex / state.blindQueue.length) * 100);
+  dom.reviewRoot.innerHTML = `
+    <div class="review-root">
+      <section class="review-section">
+        <div class="review-section-head">
+          <div>
+            <p class="eyebrow">BLIND REVIEW</p>
+            <h2>盲评进行中</h2>
+            <p class="hint">为保持盲评，样片登记表、统计和揭晓区已临时隐藏。完成本批后自动恢复；也可稍后继续（会重新打乱顺序）。</p>
+          </div>
+          <span class="chip">${state.blindIndex + 1} / ${state.blindQueue.length}</span>
+        </div>
+        <div class="blind-progress">
+          <span class="hint">本批进度</span>
+          <div class="progress-track"><div class="progress-fill" style="width: ${progress}%"></div></div>
+          <span class="hint">${progress}%</span>
+        </div>
+        ${renderBlindCard(item)}
+        <div class="blind-actions">
+          <button class="btn primary" type="button" data-action="submit-blind">提交并查看下一条</button>
+          <button class="btn ghost" type="button" data-action="later-blind">稍后继续</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderBlindCard(item) {
+  const sample = sampleHtml(item.sample);
+  const checks = item.checks
+    .map(
+      (check, index) => `
+      <div class="blind-check" data-check-id="${esc(check.id)}">
+        <p class="blind-check-label">${esc(check.label)}</p>
+        <div class="blind-check-options">
+          <label class="radio-pill">
+            <input type="radio" name="blind-check-${index}" value="pass" /> 通过
+          </label>
+          <label class="radio-pill">
+            <input type="radio" name="blind-check-${index}" value="fail" /> 不通过
+          </label>
+          <input class="blind-note" type="text" maxlength="120" placeholder="该 check 的备注（可选）" />
+        </div>
+      </div>`
+    )
+    .join('');
+  return `
+    <div class="blind-card">
+      <div class="blind-card-head">
+        <div>
+          <span class="blind-id">${esc(item.blindId)}</span>
+          <p class="hint">${esc(item.shotTitle)} · take ${item.take}</p>
+        </div>
+        <span class="badge pending">组别隐藏</span>
+      </div>
+      <div class="blind-sample">${sample}</div>
+      <div class="blind-checks">${checks}</div>
+    </div>`;
+}
+
+function renderBlindSection() {
+  const target = document.querySelector('#blind-section');
+  if (!target) {
+    return;
+  }
+  const pending = state.project.attempts.filter(
+    (attempt) => !state.project.reviews.some((review) => review.attemptId === attempt.id)
+  ).length;
+  const reviewed = state.project.reviews.length;
+
+  let body = '';
+  if (state.project.attempts.length === 0) {
+    body = `
+      <div class="empty-state">
+        <h3>先登记样片</h3>
+        <p>盲评只针对已登记的样片（或留空样片的输入对照）。登记后可开始随机盲评。</p>
+      </div>`;
+  } else if (pending === 0) {
+    body = `
+      <div class="empty-state">
+        <h3>所有样片都已完成盲评</h3>
+        <p>共 ${reviewed} 条记录。可在下方揭晓对照，或到统计区导出评分数据。</p>
+        <button class="btn ghost" type="button" data-action="reveal-toggle">揭晓对照</button>
+      </div>`;
+  } else {
+    body = `
+      <div class="blind-progress">
+        <span class="hint">待盲评 <b>${pending}</b> 条</span>
+        <div class="progress-track"><div class="progress-fill" style="width: ${Math.round(
+          (reviewed / Math.max(1, state.project.attempts.length)) * 100
+        )}%"></div></div>
+        <span class="hint">已评 ${reviewed} / ${state.project.attempts.length}</span>
+      </div>
+      <p class="hint">开始后按随机顺序逐条评审，组别与登记表会隐藏；提交最后一条后恢复并可供揭晓。</p>
+      <div class="blind-actions">
+        <button class="btn primary" type="button" data-action="start-blind">开始盲评（打乱顺序）</button>
+      </div>`;
+  }
+
+  target.innerHTML = `
+    <div class="review-section-head">
+      <div>
+        <p class="eyebrow">BLIND</p>
+        <h2>盲评</h2>
+      </div>
+      <span class="chip">${pending} 待评</span>
+    </div>
+    ${body}`;
+}
+
+function startBlind() {
+  const pending = state.project.attempts.filter(
+    (attempt) => !state.project.reviews.some((review) => review.attemptId === attempt.id)
+  );
+  if (pending.length === 0) {
+    toast('没有待盲评的样片。', 'info');
+    return;
+  }
+  const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+  state.blindQueue = buildBlindQueue(state.project, { seed });
+  if (state.blindQueue.length === 0) {
+    toast('没有生成盲评队列。', 'error');
+    return;
+  }
+  state.blindIndex = 0;
+  state.blindSession = true;
+  renderReviewView();
+  dom.reviewRoot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function handleBlindSubmit() {
+  if (!state.blindSession) {
+    return;
+  }
+  const item = state.blindQueue[state.blindIndex];
+  if (!item) {
+    return;
+  }
+  const rows = [...document.querySelectorAll('#view-review .blind-check')];
+  const items = [];
+  for (const row of rows) {
+    const checked = row.querySelector('input[type="radio"]:checked');
+    if (!checked) {
+      toast('请为每一条 check 选择「通过 / 不通过」。', 'error');
+      return;
+    }
+    const note = row.querySelector('.blind-note')?.value.trim() || '';
+    const entry = { checkId: row.dataset.checkId, pass: checked.value === 'pass' };
+    if (note) {
+      entry.note = note;
+    }
+    items.push(entry);
+  }
+  if (items.length === 0) {
+    toast('没有可提交的 check。', 'error');
+    return;
+  }
+
+  const result = submitReview(state.project, {
+    attemptId: item.attemptId,
+    blindId: item.blindId,
+    items,
+    now: nowIso()
+  });
+
+  if (!result.ok) {
+    if (result.code === 'already-reviewed') {
+      toast('该样例已被盲评，已跳到下一条。', 'info');
+      advanceBlind();
+      return;
+    }
+    toast(result.message, 'error', 5200);
+    return;
+  }
+
+  state.project = result.project;
+  persist();
+  renderHeader();
+  const verdict = result.review.overall === 'hit' ? '命中（全部 checks 通过）' : '未命中';
+  toast(`已记录：${verdict}。组别仍保持隐藏。`, 'success', 3600);
+  advanceBlind();
+}
+
+function advanceBlind() {
+  state.blindIndex += 1;
+  if (state.blindIndex >= state.blindQueue.length) {
+    state.blindSession = false;
+    state.blindQueue = [];
+    state.blindIndex = 0;
+    renderReviewView();
+    toast('本批盲评已完成，可揭晓对照并查看统计。', 'success', 4800);
+    return;
+  }
+  renderReviewView();
+}
+
+function laterBlind() {
+  state.blindSession = false;
+  state.blindQueue = [];
+  state.blindIndex = 0;
+  renderReviewView();
+  toast('已暂停盲评；下次开始会重新打乱顺序。', 'info');
+}
+
+/* ---------------- 揭晓与统计 ---------------- */
+
+function renderRevealSection() {
+  const target = document.querySelector('#reveal-section');
+  if (!target) {
+    return;
+  }
+  const reviewed = reviewedAttemptsForReveal(state.project);
+  const toggleLabel = state.reveal ? '隐藏组别' : '揭晓已评对照';
+  let body = '';
+  if (reviewed.length === 0) {
+    body = `
+      <div class="empty-state">
+        <h3>还没有盲评结果</h3>
+        <p>完成盲评后可在这里揭晓 A / B 对照。揭晓只影响显示，不会改变已有结果。</p>
+      </div>`;
+  } else if (!state.reveal) {
+    body = `
+      <p class="hint">已有 ${reviewed.length} 条盲评记录。默认保持隐藏；确认需要对照时再揭晓。</p>
+      <div class="blind-actions">
+        <button class="btn ghost" type="button" data-action="reveal-toggle">${toggleLabel}</button>
+      </div>`;
+  } else {
+    const rows = reviewed
+      .slice()
+      .sort((a, b) => String(b.review.reviewedAt).localeCompare(String(a.review.reviewedAt)))
+      .map(
+        (entry) => `
+        <tr>
+          <td>
+            <span class="mono">${esc(entry.review.blindId)}</span>
+            <div class="hint">${esc(formatTime(entry.review.reviewedAt))}</div>
+          </td>
+          <td>${esc(entry.shot?.title || '未知镜头')}</td>
+          <td>${armBadge(entry.attempt.arm)}</td>
+          <td class="mono">take ${entry.attempt.take}</td>
+          <td>${sampleHtml(entry.attempt.sample)}</td>
+          <td>${statusBadge(entry.review)}</td>
+        </tr>`
+      )
+      .join('');
+    body = `
+      <div class="blind-actions">
+        <button class="btn ghost small" type="button" data-action="reveal-toggle">${toggleLabel}</button>
+        <span class="hint">已揭晓 ${reviewed.length} 条记录。</span>
+      </div>
+      <div class="table-wrap reveal-table">
+        <table class="data-table">
+          <thead><tr><th>盲样 / 时间</th><th>镜头</th><th>组别</th><th>take</th><th>样片</th><th>结果</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  target.innerHTML = `
+    <div class="review-section-head">
+      <div>
+        <p class="eyebrow">COMPARE</p>
+        <h2>揭晓对照</h2>
+      </div>
+      <span class="chip">${reviewed.length} 条已评</span>
+    </div>
+    ${body}`;
+}
+
+function firstTakeText(result) {
+  if (!result || !result.attemptId) {
+    return '<span class="muted">未登记</span>';
+  }
+  if (!result.reviewed) {
+    return '<span class="badge pending">未盲评</span>';
+  }
+  return result.hit ? '<span class="badge hit">命中</span>' : '<span class="badge miss">未命中</span>';
+}
+
+function renderStatsSection() {
+  const target = document.querySelector('#stats-section');
+  if (!target) {
+    return;
+  }
+  const metrics = computeMetrics(state.project, { now: nowIso() });
+  const targets = new Set(getTargetShotIds(state.project));
+  const b = metrics.byArm.B;
+  const a = metrics.byArm.A;
+  const fmtPct = (value) => (value == null ? '—' : `${value}%`);
+
+  const targetItems = state.project.shots
+    .map(
+      (shot) => `
+      <label class="target-item">
+        <input class="target-toggle" type="checkbox" value="${esc(shot.id)}" ${
+          targets.has(shot.id) ? 'checked' : ''
+        } />
+        ${esc(shot.title)}
+      </label>`
+    )
+    .join('');
+
+  const detailRows = state.project.shots
+    .map((shot) => {
+      const aResult = a.firstTake.results.find((item) => item.shotId === shot.id);
+      const bResult = b.firstTake.results.find((item) => item.shotId === shot.id);
+      return `
+        <tr>
+          <td>${esc(shot.title)}</td>
+          <td>${firstTakeText(aResult)}</td>
+          <td>${firstTakeText(bResult)}</td>
+        </tr>`;
+    })
+    .join('');
+
+  target.innerHTML = `
+    <div class="review-section-head">
+      <div>
+        <p class="eyebrow">SCORE</p>
+        <h2>验收统计</h2>
+        <p class="hint">首抽命中率 = 目标镜头中 take 1 盲评为命中的镜头数 / 目标镜头总数。未登记或未盲评按未命中计入分母，并单独报告覆盖情况。</p>
+      </div>
+      <span class="chip">rules r${state.project.rules.revision}</span>
+    </div>
+
+    <div class="metrics-grid">
+      <div class="metric-card primary">
+        <span class="metric-label">B 组 · 首抽命中率</span>
+        <span class="metric-value">${fmtPct(b.firstTake.ratePct)}</span>
+        <span class="metric-sub">${b.firstTake.hits} / ${b.firstTake.total} 目标镜头</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">A 组 · 首抽命中率</span>
+        <span class="metric-value">${fmtPct(a.firstTake.ratePct)}</span>
+        <span class="metric-sub">${a.firstTake.hits} / ${a.firstTake.total} 目标镜头</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">B 组 · 全部尝试命中数</span>
+        <span class="metric-value">${b.attempts.hits}</span>
+        <span class="metric-sub">共 ${b.attempts.total} 次，已评 ${b.attempts.reviewed}</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">B 组 · 至少一次命中的镜头</span>
+        <span class="metric-value">${b.shots.withAnyHit}</span>
+        <span class="metric-sub">目标 ${b.firstTake.total} 镜；有尝试 ${b.shots.withAttempts}</span>
+      </div>
+    </div>
+
+    <table class="metrics-table">
+      <thead><tr><th>指标</th><th>A 组 · 原剧本直投</th><th>B 组 · 拆镜输入</th></tr></thead>
+      <tbody>
+        <tr class="emphasis"><td>首抽命中率</td><td>${fmtPct(a.firstTake.ratePct)}</td><td>${fmtPct(b.firstTake.ratePct)}</td></tr>
+        <tr><td>首抽已评 / 目标</td><td>${a.firstTake.reviewed} / ${a.firstTake.total}</td><td>${b.firstTake.reviewed} / ${b.firstTake.total}</td></tr>
+        <tr><td>全部尝试命中数</td><td>${a.attempts.hits} / ${a.attempts.total}</td><td>${b.attempts.hits} / ${b.attempts.total}</td></tr>
+        <tr><td>至少一次命中的镜头数</td><td>${a.shots.withAnyHit}</td><td>${b.shots.withAnyHit}</td></tr>
+        <tr><td>未盲评首抽</td><td>${a.firstTake.unreviewed}</td><td>${b.firstTake.unreviewed}</td></tr>
+      </tbody>
+    </table>
+
+    <div class="block-head">
+      <h3>目标镜头清单</h3>
+      <span class="hint">取消勾选会提升 rules revision；至少保留一个。</span>
+    </div>
+    <div class="target-list">${targetItems}</div>
+
+    <details class="history-block">
+      <summary>逐镜头首抽对照（A / B）</summary>
+      <div class="table-wrap" style="margin-top: 10px">
+        <table class="data-table">
+          <thead><tr><th>镜头</th><th>A 组首抽</th><th>B 组首抽</th></tr></thead>
+          <tbody>${detailRows}</tbody>
+        </table>
+      </div>
+    </details>
+
+    <div class="small-sample-note">${esc(SMALL_SAMPLE_NOTE)}</div>
+    <div class="export-actions">
+      <button class="btn primary" type="button" data-action="export-score">导出评分数据 JSON</button>
+      <button class="btn ghost" type="button" data-action="export-jsonl">导出盲评 JSONL</button>
+      <button class="btn ghost" type="button" data-action="copy-score-command">复制复算命令</button>
+    </div>
+    <p class="command-hint">独立复算：node scripts/score.mjs ${esc(scoreFileName())}</p>`;
+}
+
+function handleTargetChange(checkbox) {
+  const checked = [...document.querySelectorAll('.target-toggle:checked')].map(
+    (item) => item.value
+  );
+  if (checked.length === 0) {
+    checkbox.checked = true;
+    toast('至少保留一个目标镜头。', 'error');
+    return;
+  }
+  const result = setTargetShotIds(state.project, checked, { now: nowIso() });
+  if (!result.ok) {
+    checkbox.checked = true;
+    toast(result.message, 'error');
+    return;
+  }
+  state.project = result.project;
+  persist();
+  renderHeader();
+  renderStatsSection();
+  toast(
+    result.changed ? '目标镜头清单已更新，rules revision 已提升。' : '目标清单未变化。',
+    result.changed ? 'success' : 'info'
+  );
+}
+
+function doExportProject() {
+  flushScript();
+  downloadText(serializeProject(state.project), projectFileName(), 'application/json');
+  toast('项目 JSON 已开始下载，可用于备份或迁移。', 'success');
+}
+
+function doExportScore() {
+  const bundle = buildScoreBundle(state.project, { now: nowIso() });
+  downloadText(
+    `${JSON.stringify(bundle, null, 2)}\n`,
+    scoreFileName(),
+    'application/json'
+  );
+  toast('评分数据已导出，可用独立脚本复算。', 'success');
+}
+
+function doExportJsonl() {
+  if (state.project.reviews.length === 0) {
+    toast('还没有盲评记录，无法导出 JSONL。', 'error');
+    return;
+  }
+  downloadText(reviewsToJsonl(state.project, { now: nowIso() }), reviewsFileName(), 'application/x-ndjson');
+  toast('盲评 JSONL 已开始下载。', 'success');
+}
+
+/* ---------------- 导入 / 新建 ---------------- */
+
+async function handleImportFile(file) {
+  if (!file) {
+    return;
+  }
+  let text;
+  try {
+    text = await file.text();
+  } catch (error) {
+    toast(`读取文件失败：${error.message}`, 'error');
+    return;
+  }
+  let project;
+  try {
+    project = parseProjectJson(text);
+  } catch (error) {
+    showTextDialog('导入失败', formatError(error));
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: '导入项目',
+    message: `将用「${project.name}」（${project.shots.length} 镜，${project.attempts.length} 条样例）替换当前项目「${state.project.name}」。当前未导出的数据会丢失。`,
+    confirmLabel: '确认导入'
+  });
+  if (!confirmed) {
+    return;
+  }
+  if (scriptSaveTimer) {
+    clearTimeout(scriptSaveTimer);
+    scriptSaveTimer = null;
+  }
+  state.project = project;
+  state.scriptDirty = false;
+  state.splitWarnings = [];
+  state.pendingResplit = null;
+  state.blindSession = false;
+  state.blindQueue = [];
+  state.blindIndex = 0;
+  state.reveal = false;
+  state.attemptArm = 'B';
+  ensureSelection();
+  state.attemptShotId = state.selectedShotId;
+  persist();
+  renderAll();
+  toast(`已导入「${project.name}」。`, 'success');
+}
+
+async function doResetProject() {
+  const confirmed = await askConfirm({
+    title: '新建项目',
+    message: '将清空当前项目并在本机新建空白项目。请先导出需要保留的数据；此操作不可撤销。',
+    confirmLabel: '清空并新建',
+    danger: true
+  });
+  if (!confirmed) {
+    return;
+  }
+  state.project = createProject({ name: '未命名项目' });
+  state.selectedShotId = null;
+  state.editorBaseRevision = null;
+  state.editorDirty = false;
+  state.scriptDirty = false;
+  state.splitWarnings = [];
+  state.pendingResplit = null;
+  state.conflict = null;
+  state.blindSession = false;
+  state.blindQueue = [];
+  state.blindIndex = 0;
+  state.reveal = false;
+  state.attemptShotId = null;
+  state.attemptArm = 'B';
+  state.lastSavedAt = null;
+  state.fromStorage = false;
+  persist();
+  renderAll();
+  switchView('script');
+  toast('已新建空白项目。', 'success');
+}
+
+/* ---------------- 渲染入口 ---------------- */
+
+function renderAll() {
+  ensureSelection();
+  renderHeader();
+  renderTabs();
+  renderScriptView();
+  renderShotList();
+  renderShotEditor();
+  renderPacket();
+  renderReviewView();
+}
+
+/* ---------------- 事件绑定 ---------------- */
+
+function bindEvents() {
+  document.addEventListener('click', (event) => {
+    const element = event.target.closest('[data-action]');
+    if (!element) {
+      return;
+    }
+    const action = element.dataset.action;
+    Promise.resolve(handleAction(action, element, event)).catch((error) => {
+      console.error(error);
+      toast(`操作失败：${error.message}`, 'error', 5000);
+    });
+  });
+
+  document.addEventListener('submit', (event) => {
+    if (event.target.id === 'shot-form') {
+      event.preventDefault();
+      handleSaveShot();
+    } else if (event.target.id === 'attempt-form') {
+      event.preventDefault();
+      handleAttemptRegister();
+    }
+  });
+
+  document.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target.id === 'project-name') {
+      const name = target.value.trim() || '未命名项目';
+      state.project = { ...state.project, name, updatedAt: nowIso() };
+      persist();
+      renderHeader();
+      return;
+    }
+    if (target.classList.contains('target-toggle')) {
+      handleTargetChange(target);
+      return;
+    }
+    if (target.id === 'attempt-shot' || target.name === 'attempt-arm') {
+      updateAttemptDraft({ resetTake: true });
+      return;
+    }
+    if (target.id === 'attempt-sample-kind') {
+      updateSampleField();
+      return;
+    }
+    if (target.closest('#shot-form')) {
+      state.editorDirty = true;
+    }
+  });
+
+  document.addEventListener('input', (event) => {
+    const target = event.target;
+    if (target.id === 'script-input') {
+      state.scriptDirty = true;
+      dom.scriptCount.textContent = `${target.value.length} 字`;
+      dom.scriptHint.textContent = '剧本有未拆镜修改，建议重新预览拆镜。';
+      if (scriptSaveTimer) {
+        clearTimeout(scriptSaveTimer);
+      }
+      scriptSaveTimer = setTimeout(() => {
+        const result = setScriptText(state.project, target.value, { now: nowIso() });
+        if (result.ok) {
+          state.project = result.project;
+          persist();
+        }
+      }, 350);
+      return;
+    }
+    if (target.id === 'shot-search') {
+      renderShotList();
+      return;
+    }
+    if (target.closest('#shot-form')) {
+      state.editorDirty = true;
+      return;
+    }
+    if (target.id === 'attempt-sample-value') {
+      return;
+    }
+  });
+
+  dom.importFile.addEventListener('change', () => {
+    const file = dom.importFile.files?.[0];
+    dom.importFile.value = '';
+    handleImportFile(file);
+  });
+
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY || !event.newValue) {
+      return;
+    }
+    try {
+      const project = parseProjectJson(event.newValue);
+      state.project = project;
+      state.pendingResplit = null;
+      state.conflict = null;
+      state.editorDirty = false;
+      state.blindSession = false;
+      state.blindQueue = [];
+      state.blindIndex = 0;
+      ensureSelection();
+      renderAll();
+      toast('检测到其他标签页更新了项目，已载入最新数据。', 'info', 4600);
+    } catch (error) {
+      toast(`其他标签页的数据无法解析：${formatError(error)}`, 'error', 6000);
+    }
+  });
+
+  window.addEventListener('beforeunload', (event) => {
+    flushScript();
+    if (state.editorDirty) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
+}
+
+async function handleAction(action, element) {
+  switch (action) {
+    case 'tab':
+      switchView(element.dataset.tab);
+      return;
+    case 'goto-script':
+      switchView('script');
+      return;
+    case 'goto-shots':
+      switchView('shots');
+      return;
+    case 'import-project':
+      dom.importFile.click();
+      return;
+    case 'export-project':
+      doExportProject();
+      return;
+    case 'reset-project':
+      await doResetProject();
+      return;
+    case 'split':
+      await doSplit();
+      return;
+    case 'apply-resplit':
+      doApplyResplit();
+      return;
+    case 'cancel-resplit':
+      state.pendingResplit = null;
+      renderScriptView();
+      toast('已取消重拆预览。', 'info');
+      return;
+    case 'load-sample':
+      await doLoadSample();
+      return;
+    case 'open-shot': {
+      const shotId = element.dataset.shotId;
+      const changed = await selectShot(shotId);
+      if (changed) {
+        switchView('shots');
+      }
+      return;
+    }
+    case 'select-shot':
+      await selectShot(element.dataset.shotId);
+      return;
+    case 'toggle-lock': {
+      const button = element;
+      const row = button.closest('.field-row');
+      const pressed = button.getAttribute('aria-pressed') === 'true';
+      button.setAttribute('aria-pressed', String(!pressed));
+      button.textContent = pressed ? '锁定' : '已锁定';
+      if (row) {
+        row.classList.toggle('is-locked', !pressed);
+      }
+      state.editorDirty = true;
+      return;
+    }
+    case 'add-check':
+      doAddCheck();
+      return;
+    case 'remove-check':
+      doRemoveCheck(element);
+      return;
+    case 'add-asset':
+      await doAddAsset();
+      return;
+    case 'reroll':
+      await doReroll();
+      return;
+    case 'reload-shot':
+      doReloadShot();
+      return;
+    case 'force-save':
+      await doForceSave();
+      return;
+    case 'copy-packet':
+      doCopyPacket();
+      return;
+    case 'download-packet':
+      doDownloadPacket();
+      return;
+    case 'copy-prompt':
+      doCopyPrompt();
+      return;
+    case 'start-blind':
+      startBlind();
+      return;
+    case 'submit-blind':
+      handleBlindSubmit();
+      return;
+    case 'later-blind':
+      laterBlind();
+      return;
+    case 'reveal-toggle':
+      state.reveal = !state.reveal;
+      renderRevealSection();
+      return;
+    case 'view-source': {
+      const attempt = state.project.attempts.find(
+        (item) => item.id === element.dataset.attemptId
+      );
+      if (!attempt) {
+        return;
+      }
+      const shot = getShot(state.project, attempt.shotId);
+      showTextDialog(
+        `样例输入 · ${ARM_LABELS[attempt.arm]} · take ${attempt.take} · ${shot?.title || ''}`,
+        attempt.source
+      );
+      return;
+    }
+    case 'delete-attempt': {
+      const attempt = state.project.attempts.find(
+        (item) => item.id === element.dataset.attemptId
+      );
+      if (!attempt) {
+        return;
+      }
+      const confirmed = await askConfirm({
+        title: '删除样片登记',
+        message: '将删除这条未盲评的样例记录（不会删除任何视频文件）。此操作不可撤销。',
+        confirmLabel: '删除',
+        danger: true
+      });
+      if (!confirmed) {
+        return;
+      }
+      const result = removeAttempt(state.project, attempt.id, { now: nowIso() });
+      if (!result.ok) {
+        toast(result.message, 'error');
+        return;
+      }
+      state.project = result.project;
+      state.blindSession = false;
+      state.blindQueue = [];
+      state.blindIndex = 0;
+      persist();
+      renderHeader();
+      renderReviewView();
+      toast('样例记录已删除。', 'info');
+      return;
+    }
+    case 'export-score':
+      doExportScore();
+      return;
+    case 'export-jsonl':
+      doExportJsonl();
+      return;
+    case 'copy-score-command':
+      copyText(`node scripts/score.mjs ${scoreFileName()}`);
+      return;
+    case 'close-text':
+      dom.textDialog.close();
+      return;
+    default:
+      return;
+  }
+}
+
+/* ---------------- 启动 ---------------- */
+
+bindEvents();
+renderAll();
+if (boot.notice) {
+  setTimeout(() => toast(boot.notice, 'error', 8000), 200);
+}

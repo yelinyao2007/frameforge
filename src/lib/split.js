@@ -390,13 +390,17 @@ export function deriveShotFields({ quote, sceneLabel = '', variant = 0 }) {
   };
 }
 
-function buildTitle({ sceneHeading, sceneIndex, quote, fields }) {
+function buildTitle({ sceneHeading, sceneIndex, fields }) {
   const sceneNumber = sceneNumberFromHeading(sceneHeading, sceneIndex);
-  const core = fields.action
+  const source = fields.action
     .replace(/\s+/g, ' ')
     .replace(/[。！？!?；;，,]+$/g, '')
-    .slice(0, 16)
     .trim();
+  const limit = 20;
+  let core = source.slice(0, limit).trim();
+  if (source.length > limit) {
+    core = `${core}…`;
+  }
   return `${sceneNumber}｜${core || '未命名镜头'}`;
 }
 
@@ -406,7 +410,7 @@ function makeShotFromUnits({ units, scriptText, sceneHeading, sceneName, sceneIn
   const quote = scriptText.slice(start, end);
   const fields = deriveShotFields({ quote, sceneLabel: sceneName, variant: 0 });
   return createShot({
-    title: buildTitle({ sceneHeading, sceneIndex, quote, fields }),
+    title: buildTitle({ sceneHeading, sceneIndex, fields }),
     source: { quote, start, end },
     sceneLabel: sceneName,
     fields,
