@@ -529,3 +529,49 @@ node scripts/score.mjs harness/scoring-example.json
 - 历史状态：第 4.8 节 in-app Browser `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE` 是当时会话限制，不代表当前能力；当前由真实 Chrome E2E 完成点击级验收。
 - 本轮未纳入自动化：真实 `04.mp4` / `4-1.mp4` 的具体编码与逐帧播放。公开仓库不允许提交媒体，CI / 测试只用假字节验证路由与页面接入；真实文件需由用户设置 `FRAMEFORGE_MEDIA_ROOT` 后在本机按 `docs/demo.md` 验收。该限制不改变历史候选可播放链路的代码与测试结论。
 - 仍不调用付费生成、不自动投递、不声称任何效果提升；本轮没有真实生成记录，也未补造。
+
+## 9. 彩排纠偏：默认一镜一题与一键历史候选判定
+
+基线：`d64fded`（本地未 push，另有 `97c57bc` 同样未 push）。本节记录按彩排口径压缩默认演示：真实种子只保留一条镜头、一个历史候选问题；默认一次显示一条候选与「符合 / 不符合」两个按钮，点击即保存，服务端成功后才显示来源。既有持久化、revision、历史候选与 `historical` 统计口径不变。
+
+### 9.1 种子、简化视图与保存语义
+
+- `scripts/seed-real-case.mjs`：新增导出 `SEGMENT4_CHECK`（id `check-seg4-close-up`，文本精确为「叶公抬头看雕龙，这一镜是近景吗？」）与 `createSegment4Shot`；段 4 镜头 checks 从默认 4 项改为唯一 1 项，标题、source 与 duration 9 保持不变。脚本增加 import-safe guard，供单元测试导入而不执行 main；项目 id、两条历史候选、中性标签、`arm/take = null` 与 `hasGenerationRecord=false` 均未改变。
+- `frontend/web/app.js`：新增简化模式判定——仅当 attempt 为 `historical` 且所属镜头恰好 1 个 check 时进入。默认视图只渲染一条候选、一个 `.demo-question`、「符合」「不符合」两个按钮；判定前不显示 A/B、take、candidateLabel、provenance、原文件路径 / 文件名，也不渲染 radio、备注、0% 进度或「提交并查看下一条」。
+- 一键判定复用 `submitReview` 与 `await persist({ quiet: true })`：`符合 → pass=true`、`不符合 → pass=false`。`demoSubmitting` 阻止重复点击；`await persist` 成功后才写入「已记录：符合 / 不符合」与来源（历史候选标签、「历史素材」、「无生成记录」、原文件名），并按是否还有待判定候选显示「看另一条」，同时提供「返回工作台」「查看揭晓」。
+- 保存失败：恢复上一份 `state.project`，不显示已记录或来源，不推进；保留当前视频与 `aria-pressed` 选择，重新启用按钮，重试仍走同一路径。
+- 媒体生命周期：仅在 `loadeddata` / `canplay` / `playing` 且 `readyState >= 2`、`videoWidth/videoHeight` 非零后启用判定；HTTP / 解码错误、零尺寸与无片均给出明确文案并禁用按钮；加载中文案不使用百分比。
+- 本地视频兜底：`<input type="file" accept="video/*">` 只创建本页 object URL，不显示文件名、不上传、不写库；替换、重渲染与 `pagehide` 时 `revokeObjectURL`；保存成功后提示「本次使用本地视频临时预览；未替换项目登记，刷新后需重选」。
+- 高级区：简化视图下方为默认折叠 `<details>`「高级：登记样片与 A/B 实验」，展开后才加载登记表、A/B 盲评、揭晓与统计；不含「历史候选 + 唯一 check」的旧 A/B / 多 check 项目仍直接显示完整界面。
+- `frontend/web/styles.css`：新增简化卡片、视频区、两个大按钮、结果与来源、折叠高级区样式；920px 以下改为单列。
+
+### 9.2 测试与 CI
+
+- 新增 `test/unit/demo-review.test.js`（2 项）：段 4 镜头只有唯一精确问题；`pass=true/false` 分别归一化为 hit / miss，且重新 `normalizeProject` 后仍保留。
+- `test/e2e/workflow.test.js` 重写为 6 条场景；新增 `generatePlayableWebm`：页面内用 canvas `captureStream(15)` + `MediaRecorder` 生成 WebM VP8/VP9，写入临时素材根，作为真实可解码媒体，不再使用假 MP4 字节冒充可播放证据。
+- 新增场景覆盖：一镜一题与判定前隐私、真实 WebM 播放 / 暂停 / 时间推进 / 非零尺寸、一键保存与服务端 hit/pass、来源仅在成功后显示、第二条与揭晓、刷新恢复；无片禁用、本地视频临时播放且不显示文件名、注入 PUT 500 后不显示已记录 / 不前进 / 保留视频与选择 / 重试成功；旧多 check 项目仍可进入完整盲评并逐项提交 4 项 checks。
+- `test/e2e/helpers/app.mjs`：新增 `DOM.setFileInputFiles` 文件注入与 CDP `Fetch` 一次性 PUT 500 注入（含 CORS 与超时清理）；`assert-run.mjs` 期望列表与断言更新为 6 个用例；CI 步骤名同步为 `Assert E2E executed 6 cases`。
+- 文档：重写 `docs/demo.md` 为默认一镜一题两分钟路径与本地视频兜底；README 更新能力、66 项测试、6 条 E2E 与已知限制；`docs/design.md`、`docs/architecture.md` 同步计数与场景。
+
+### 9.3 最终验证（本机实测）
+
+环境：Node.js v24.16.0、Windows x64、Google Chrome 158.0.8127.89。
+
+```text
+npm run test:unit        -> tests 35 / pass 35 / fail 0
+npm run test:integration -> tests 9 / pass 9 / fail 0
+npm run test:regression  -> tests 22 / pass 22 / fail 0
+npm test                 -> tests 66 / pass 66 / fail 0 / duration_ms 330.8321
+npm run test:e2e         -> tests 6 / pass 6 / fail 0 / duration_ms 14446.3836
+node test/e2e/assert-run.mjs <e2e 日志>
+                         -> E2E 断言通过：6 个用例全部执行，tests 6 / pass 6 / fail 0
+```
+
+E2E 截图写入 `test-results/`（已忽略）：`simplified-review-reveal.png` 等；运行时 WebM 只写入系统临时目录并在测试结束删除，不进入仓库。本节实现与测试落在本地提交 `93ff2df`（未 push），本文件随后单独提交记录该哈希。
+
+### 9.4 已知限制与未完成项
+
+- 真实 `04.mp4` / `4-1.mp4` 的画面、时间推进、暂停回放与真实编码兼容性仍需测试同学按 `docs/demo.md` 在设置 `<本地授权素材根目录>` 后手工验收；本轮未读取、未复制、未播放真实素材，不能把自动化结论当作真实媒体验收。
+- E2E 的运行时 WebM 证明媒体路由、解码与就绪判定链路可用，但不等于真实 MP4 / H.264 的浏览器兼容性；二者编码不同。
+- 简化视图只适用于「historical + 镜头唯一 check」；混合 A/B、多 check 或普通项目仍走完整评审界面。本地视频只是当前页面临时预览，刷新后必须重选，且不改变项目登记。
+- 本轮仍未调用付费生成、未补造生成记录、未上传或外发任何素材，也未 push。
