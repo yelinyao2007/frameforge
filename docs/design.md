@@ -1,0 +1,300 @@
+# 帧序工坊 · 设计说明
+
+## 1. 目标与非目标
+
+目标：把一段中文剧本拆成可独立投喂视频模型的镜头；每个镜头可编辑、锁定字段、单独重抽；用真实样片的盲评比较「A 原剧本直投」与「B 拆镜输入」的首抽命中率。
+
+非目标与边界：
+
+- 不调用付费视频生成 / 转写 / 托管 API，不做自动投递。
+- 不做服务器、数据库、多用户、鉴权。
+- 不复刻旧双工具启动包，也不依赖任何 npm 包。
+- 不把人工盲评包装成自动质量模型；小样本只做描述。
+
+## 2. 架构
+
+```text
+浏览器（src/web）
+  index.html + styles.css + app.js
+        │
+        ├── 共享核心（src/lib，纯 ESM，无 DOM）
+        │     model / split / editing / packet / review / ids
+        │
+        ├── localStorage（单项目自动保存）
+        └── 项目 JSON 导入 / 导出
+
+Node（零依赖）
+  scripts/serve.mjs   本地静态服务器（浏览器入口）
+  scripts/score.mjs   独立评分脚本（不依赖页面评分实现）
+  test/*.test.js      node --test
+```
+
+核心库同时被浏览器与 Node 使用：
+
+| 模块 | 责任 |
+| --- | --- |
+| `src/lib/model.js` | schema 常量、字段定义、默认 checks、创建 / 归一化 / 校验、JSON 解析与序列化 |
+| `src/lib/split.js` | 确定性拆镜、原文偏移、字段推导、标题生成 |
+| `src/lib/editing.js` | 保存、revision 冲突、锁定、重抽、整本重拆预览 / 应用、目标镜头、资产、删除样例 |
+| `src/lib/packet.js` | `manual-text` profile 的 packet 编译、警告、引用资产过滤、文件名 |
+| `src/lib/review.js` | 样片登记、盲评队列、提交盲评、指标、评分数据包 / JSONL、揭晓数据 |
+| `src/lib/ids.js` | 随机 ID、短 ID、ISO 时间 |
+
+所有修改操作返回新对象，不原地修改传入项目；只有 localStorage 写入发生在页面层。
+
+## 3. 数据契约
+
+### Project
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "project-…",
+  "name": "项目名",
+  "scriptText": "剧本原文",
+  "rules": { "revision": 1, "profileId": "manual-text", "targetShotIds": [] },
+  "shots": [],
+  "assets": [],
+  "attempts": [],
+  "reviews": [],
+  "createdAt": "ISO",
+  "updatedAt": "ISO"
+}
+```
+
+约定：
+
+- `rules.targetShotIds` 为空时，评分按全部镜头计算；冻结实验应显式写入目标清单。
+- 目标镜头变化提升 `rules.revision`，packet 会记录该 revision。
+- 所有 `id` 在项目内全局唯一；导入时校验引用。
+
+### Shot
+
+```json
+{
+  "id": "shot-…",
+  "revision": 1,
+  "title": "第一场｜…",
+  "source": { "quote": "原文片段", "start": 14, "end": 54 },
+  "sceneLabel": "清晨·旧公寓客厅",
+  "fields": {
+    "subject": "", "action": "", "scene": "",
+    "framing": "中景", "camera": "固定机位",
+    "lighting": "自然日光", "style": "写实电影感",
+    "durationSec": 5, "aspectRatio": "16:9",
+    "negative": "…", "notes": ""
+  },
+  "lockedFields": [],
+  "checks": [{ "id": "check-subject", "label": "主体外观与剧本一致" }],
+  "status": "draft",
+  "history": [{ "revision": 1, "fields": {}, "changedAt": "ISO", "reason": "拆镜生成" }],
+  "referenceIds": []
+}
+```
+
+- `source.start / end` 是相对 `scriptText` 的字符偏移，`quote` 必须等于该区间原文；重复文本靠偏移消歧。
+- `fields` 的 11 个键由 `FIELD_DEFS` 统一定义；`checks` 每个镜头至少一条且 id 不重复。
+- `revision` 每次保存、重抽、重拆导致 source 变化时 +1；`history` 记录修订后的字段快照与原因。
+- `lockedFields` 在重抽与重拆保留时不被覆盖。
+
+### Packet
+
+```json
+{
+  "shotId": "shot-…",
+  "shotRevision": 3,
+  "rulesRevision": 1,
+  "profileId": "manual-text",
+  "prompt": "单个连续镜头，一镜到底…",
+  "negativePrompt": "…",
+  "referenceIds": [],
+  "parameters": {
+    "durationSec": 4,
+    "aspectRatio": "16:9",
+    "profileVersion": 1
+  },
+  "checks": [{ "id": "check-subject", "label": "…" }],
+  "warnings": []
+}
+```
+
+`manual-text` profile 只组装可复制的文本提示与参数，不绑定任何具体厂商。警告用于提示缺失必填字段、时长 / 画幅越界、缺少 checks、偏移不一致、引用资产已不存在等。
+
+### Attempt
+
+```json
+{
+  "id": "attempt-…",
+  "shotId": "shot-…",
+  "arm": "A",
+  "take": 1,
+  "source": "登记时固化的实际输入",
+  "sample": { "kind": "none" },
+  "packetSnapshot": {},
+  "createdAt": "ISO"
+}
+```
+
+- `arm` 只能是 `A` 或 `B`；同镜同组 take 不可重复。
+- A 组 source 为整本剧本原文；B 组 source 为 packet prompt，并冻结 packetSnapshot。
+- `sample.kind` 为 `none | url | file`；样片只做引用，不上传、不自动打开、不下载。
+
+### Review
+
+```json
+{
+  "attemptId": "attempt-…",
+  "blindId": "盲样-…",
+  "items": [{ "checkId": "check-subject", "pass": true, "note": "可选" }],
+  "overall": "hit",
+  "reviewedAt": "ISO"
+}
+```
+
+提交时必须覆盖该镜全部 check（不多、不少），`overall` 由页面重算，不能手工提交。每个 attempt 只能有一份评审。
+
+## 4. 确定性拆镜
+
+输入输出：
+
+```text
+splitScript(scriptText, { now })
+  → { shots, warnings, scenes }
+```
+
+步骤：
+
+1. 识别场标题：`第N场`、`场景N`、`内景 / 外景`、`INT / EXT`、`【…】`。场标题保留为 `sceneLabel`。
+2. 按空行分段落，再按行 / 句末标点拆成最小叙事单元；识别对白 `角色：台词`、引号台词、动作提示、普通动作句。
+3. 超长动作按句末标点继续切分；单镜目标上限 90 字符，单元上限 140 字符。
+4. 将相邻单元组合到不超过上限，生成一个镜头；记录组合首尾的真实字符偏移，`quote = scriptText.slice(start, end)`。
+5. 标题使用 `场号｜动作前 20 字`，超长加省略号，避免生成半截无提示的标题。
+6. 字段由原文启发式推导：主体取动作句主语或对白说话人；景别、运镜、光线、风格、时长按关键词与原文长度选池；对白 / 舞台提示进 notes。
+
+同一输入、同一 `now` 下重复调用产生相同文本、偏移与字段（ID 与时间可不同）。这保证重拆预览和测试可复现。
+
+局限：启发式不是语义理解，复杂嵌套场景、多人同时说话、非标准剧本格式可能拆得不理想；用户可编辑或调整原文后重拆。
+
+## 5. 编辑、revision、锁与重抽
+
+- `updateShot(project, shotId, patch, { expectedRevision })`
+  - 未传 `expectedRevision` 直接拒绝；
+  - 不一致返回 `revision-conflict`，附当前镜头、字段差异、表单值；
+  - 成功则 revision +1、追加 history、`status = edited`、更新 `updatedAt`。
+- 冲突是乐观并发控制：页面拒绝覆盖并展示当前值 / 表单值；用户可重新加载或明确「以最新 revision 覆盖」。
+- `rerollShot` 只重抽未锁定字段；默认 variant 取 `history.length`，通过字段候选池产生不同组合。`changedFields` 用于提示变化项；全部字段锁定或生成值无变化时返回明确错误。
+- 重抽只影响目标镜头；其他镜头与其 revision 不变。
+- `lockedFields` 同时影响重抽与整本重拆的匹配保留。
+
+## 6. 整本重拆
+
+`previewResplit`：
+
+- 用最新 `scriptText` 重新拆镜；
+- 对旧镜头与新草稿按 source 区间重叠长度做一对一匹配；
+- 输出 `keep / add / remove` 项、计数、是否需确认；
+- 标记保留项是否更换了原文位置、移除项是否含用户编辑。
+
+`applyResplit`：
+
+- 有移除且未传 `confirmRemove` 时拒绝；
+- 匹配项保留 id、字段、锁定、checks、历史，仅更新 source / sceneLabel；source 变化才 revision +1 + history；
+- 新增项使用新 ID；移除项从目标清单中过滤，必要时提升 rules revision；
+- 页面必须先显示预览，再允许应用，避免静默丢失编辑。
+
+## 7. Packet 编译与参考资产
+
+- 字段拼装为中文单镜提示：主体、动作、场景、景别、运镜、光线、风格、时长、画幅、负向提示、备注。
+- `referenceIds` 只保留当前项目 assets 中真实存在、且在本镜勾选的资产；缺失的引用会从 packet 中剔除并产生 warning。
+- 时长限制 2–15 秒，画幅限定 16:9 / 9:16 / 1:1 / 4:3。
+- `packetToJson` 带缩进与末尾换行；文件名含镜头 ID 与 revision，可复制或下载。
+- 页面显示 packet 基于已保存 revision；表单未保存的修改不进入 packet。
+
+## 8. 样片、盲评与指标
+
+### 登记
+
+- 默认 take 由同镜同组最大 take + 1 得出；可手填，但重复会被拒绝。
+- A 组 source 读取整本剧本；B 组 source 读取 packet prompt，并保存 packetSnapshot。
+- 无样片也可登记，`sample.kind = none` 表示只做输入对照。
+
+### 盲评
+
+- `buildBlindQueue` 只包含未评审 attempt；用种子洗牌；返回项只含 `blindId / attemptId / shotId / shotTitle / take / sample / checks`，不含 arm 或 packet。
+- 页面批次进行时临时隐藏样片登记表、统计与揭晓区，避免从其他区域反推组别；提交最后一条后恢复。
+- 提交校验：attempt 存在、未被评审、items 与镜头 checks 完全一致；`overall = items.every(pass)`。
+- 「稍后继续」丢弃未提交填写；下次重新洗牌。所有盲评结果仍保留 blindId，便于导出审计。
+
+### 指标
+
+对每个组别（A / B）与目标镜头集合：
+
+```text
+首抽 = 该镜该组 take == 1 的 attempt
+首抽命中 = 存在该 attempt，且已提交 review，且 review.overall == hit
+首抽命中率 = 首抽命中的目标镜头数 / 目标镜头总数
+```
+
+- 未登记、未盲评、未命中都进入分母；同时报告 `attempted / reviewed / noAttempt / unreviewed`。
+- 另报告：
+  - 全部尝试命中数 = 该组所有已评 attempt 中 hit 数；
+  - 至少一次命中的镜头数 = 该组在目标镜头中至少有一条 hit attempt 的镜头数。
+- `computeMetrics` 在页面使用；`scripts/score.mjs` 独立实现同一口径，用于交叉核对。
+- 小样本提示固定输出，不进行显著性推断。
+
+## 9. 存储、导入与导出
+
+- localStorage key：`frameforge.project.v1`，保存完整项目 JSON。
+- 页面启动读取并归一化；读取失败时打开空白项目并在 toast 中说明，不立即覆盖原存储。
+- 项目导入：先 `parseProjectJson` 校验 schema、字段、ID、引用；通过后弹确认，再替换当前项目。
+- 项目导出：完整 JSON；`serializeProject` 末尾换行。
+- 评分数据包：`buildScoreBundle` 内含项目元信息、目标镜头、镜头 checks、attempts、reviews；不包含 packetSnapshot 大文本与 scriptText。
+- 盲评 JSONL：每条含 group 揭晓信息、items、overall；独立脚本可按 JSONL 复算（目标镜头按出现过的 shotId 推断，适合快速核对）。
+- 跨标签页：监听 `storage` 事件，重新载入并重置编辑状态；避免两个标签页静默覆盖。
+
+## 10. Web 层
+
+- 无框架，单模块 `src/web/app.js`；集中 `state`，`renderAll` + 局部 render。
+- 三块视图：
+  1. 剧本与拆镜：原文、样例、整本拆镜、重拆预览、镜头摘要。
+  2. 镜头工作台：搜索、列表、字段表单、锁、checks、资产、历史、冲突框、重抽、packet。
+  3. 样片与盲评：登记、attempt 表、盲评批次、揭晓、统计、目标清单、导出。
+- 所有用户内容经 `esc()` 转义；外部样片 URL 仅允许 `http/https`，用 `noopener noreferrer` 打开。
+- 状态提示：顶部自动保存状态、保存 / 冲突 / 警告 toast、packet 警告、小样本提示、盲评进度。
+- 事件使用 `data-action` 委托；表单提交阻止默认行为并调用核心库。
+- 页面不发起任何 fetch/XHR；复制使用 Clipboard API 或兜底 `execCommand`；下载使用 Blob URL。
+
+## 11. 测试
+
+- `node --test` 32 项，覆盖：
+  - 拆镜：空输入、场标题、偏移一致性、重复文本、长动作、对白主体、确定性；
+  - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认；
+  - packet：完整性、资产过滤、警告、rulesRevision；
+  - 样片与盲评：B 快照、take 递增、盲评洗牌 / 隐藏、hit / duplicate、手工指标、导出；
+  - 导入校验：往返、非法 JSON / schema、重复 ID / 未知引用；
+  - 独立脚本：手工期望、bundle、JSONL、项目 JSON 一致性；
+  - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值。
+- 浏览器烟测（本机 headless Chrome）验证真实入口、拆镜、编辑 / 锁定 / 重抽、登记、盲评隐藏、统计、揭晓、刷新恢复、导出 / 导入与独立脚本一致性；详见 `docs/qoder-development-log.md`。该烟测脚本为临时验收脚本，未纳入仓库。
+
+## 12. 关键取舍
+
+| 取舍 | 原因 |
+| --- | --- |
+| 零依赖 + 原生 ESM | 比赛版可离线审计、启动简单；避免供应链与构建复杂度 |
+| 共享核心库 | 页面、测试、评分工具使用同一数据契约，减少口径漂移 |
+| 确定性启发式拆镜 | 可复现、可预览、无模型成本；不追求语义完美 |
+| 显式 revision + 冲突 | 跨标签页 / 导入后不静默覆盖用户编辑 |
+| 重拆先预览 | 保留编辑与锁定，移除必须确认 |
+| 盲评隐藏整页相关区域 | 仅隐藏卡片组别不足以防推断；批次隔离更可靠 |
+| 独立评分脚本 | 规避页面评分自证；交叉实现便于发现公式错误 |
+| 不接视频 API | 不产生费用、不引入密钥；样片由用户外部获得或留空 |
+| 单一本地项目 | 符合单人比赛演示；导入 / 导出承担迁移与备份 |
+
+## 13. 已知限制
+
+- 拆镜基于规则，无法理解复杂指代、多人同场交错对白、非常规排版。
+- 盲评由人工完成；没有自动视频理解或质量打分。
+- 没有统计显著性检验；小样本只描述。
+- localStorage 有容量上限；大量 packetSnapshot / 长剧本时需依赖项目 JSON 备份。
+- 浏览器烟测依赖本机 Chrome 与临时脚本，不作为 `npm test` 的一部分。
+- 不包含真实付费跑批，因此仓库内没有真实视频样片；可用 `sample.kind = none` 完成输入侧对照与流程验收。

@@ -1,0 +1,161 @@
+# Qoder 开发记录
+
+记录日期：2026-12-02（Asia/Shanghai）
+记录范围：帧序工坊 FrameForge · Qoder 比赛版，从基线到可验收版本的实际实现、验证与提交。
+
+## 1. 来源、角色与基线
+
+- 任务来源：软件开发专家团·项目经理任务书「帧序工坊｜Qoder 比赛版」。
+- 实现、自测与文档：Qoder 实现工程师。
+- 验收环境：本机 Node.js + headless Chrome；所有数据在本地，不调用付费视频 API。
+- 目标远端：`origin` = `git@github.com:yelinyao2007/frameforge.git`。
+- 基线：远端 `main` 的 `9e73d4b`（`Remove legacy dual-tool harness startup package`）。旧双工具 harness 启动包已在该提交移除；本轮从业务需求重新实现，没有从 Git 历史恢复、复制或改写旧代码 / 文案。
+- 本地工作副本：`frameforge-qoder`（与目标仓库同源，项目内文件只使用相对路径）。
+
+## 2. 需求冻结与决策
+
+按任务书确定：
+
+- 产品：把剧本拆成可独立生成视频的镜头，提高首抽命中率；支持编辑、锁字段、单镜重抽、真实样片 A/B 盲评。
+- 非目标：付费视频 API、自动投递、服务器 / 数据库 / 多用户 / 鉴权、复刻旧 harness。
+- 硬约束：零 npm 依赖、原生 HTML/CSS/ESM、Node 内置模块、离线优先、localStorage + 项目 JSON、中文界面与文档、正常提交。
+
+实际技术决策：
+
+1. 共享核心库 `src/lib` 同时被浏览器、Node 测试、独立评分脚本使用；无构建步骤。
+2. 拆镜使用确定性规则与原文偏移，重复文本用 `start/end` 消歧；重拆可复现。
+3. 所有修改返回新项目对象；保存使用 `expectedRevision` 乐观并发，冲突返回字段差异。
+4. 重抽与重拆保留 `lockedFields`；重拆先预览、移除必须确认。
+5. B 组 packet 使用 `manual-text` profile，登记时冻结 packetSnapshot；A 组使用整本剧本原文。
+6. 盲评批次不显示组别、登记表、统计与揭晓区，避免从其他区域推断 A/B。
+7. 独立评分脚本不 import 页面评分实现，独立复算同一公式。
+8. 零付费调用；样片可留空，只验证输入对照流程。
+
+## 3. 实现过程
+
+### 3.1 工程、数据模型与拆镜引擎
+
+提交：`b6cbeaa` `feat: 搭建零依赖工程、项目数据模型与确定性拆镜引擎`
+
+- `package.json`、`.gitignore`、`scripts/serve.mjs`（本地静态服务器，重定向 `/` 到 `/src/web/`，防止路径穿越）。
+- `src/lib/ids.js`、`src/lib/model.js`：Project / Shot 契约、字段定义、默认 checks、归一化 / 校验、JSON 解析与序列化、目标镜头解析。
+- `src/lib/split.js`：场标题、段落、对白、动作、句末标点、超长切分、90 字镜头分组、字段推导、标题生成。
+- `test/split.test.js`：空剧本、多场景偏移、重复文本、长动作、对白主体、确定性。
+
+实现中修正：
+
+- `node --test test` 会被当作模块加载，改为 `node --test \"test/*.test.js\"`。
+- 长动作初次阈值 110 字符导致测试只出 1 镜，调整为 90。
+- 纯对白镜头主体被误判为「林夏开口」，改为优先取说话人。
+- 标题原按 16 字直接截断，会截出「…才推」这样的半句；改为 20 字 + 省略号。
+
+### 3.2 编辑、锁定、重抽、packet
+
+提交：`63509d1` `feat: 实现镜头编辑、字段锁定、单镜重抽与模型输入 packet 编译`
+
+- `src/lib/editing.js`：保存 revision+1 + history、冲突差异、锁定校验、重抽、整本重拆预览 / 应用、目标镜头、参考资产、删除未盲评样例。
+- `src/lib/packet.js`：`manual-text` profile、提示词拼装、引用资产过滤、警告、packet 文件名。
+- `test/editing.test.js`、`test/packet.test.js`、`test/roundtrip.test.js`。
+
+### 3.3 样片、盲评、评分与独立脚本
+
+提交：`e656db7` `feat: 实现样片登记、盲评、评分导出与独立复算脚本`
+
+- `src/lib/review.js`：A/B 登记、take 编号、packetSnapshot、种子洗牌、隐藏组别、完整 checks 校验、评分、评分数据包 / JSONL、揭晓数据。
+- `scripts/score.mjs`：支持评分数据包、项目 JSON、JSONL；独立实现公式。
+- `test/review.test.js`、`test/score-script.test.js`。
+- 修正：评分数据包的目标镜头在 `rules.targetShotIds`，独立脚本增加从 attempts 推断目标的回退；测试手工样例 A 组首抽 1/3 与脚本一致。
+
+### 3.4 中文单页应用
+
+提交：`e967df5` `feat: 完成中文单页工作台与三块交互入口`
+
+- `src/web/index.html`：真实入口、三块视图、导入 / 导出 / 新建、保存状态、确认 / 详情对话框、toast。
+- `src/web/styles.css`：深色电影感主题、响应式、动效降级。
+- `src/web/app.js`：状态、localStorage、事件委托、剧本拆镜、重拆预览、镜头编辑 / 锁 / 冲突 / 重抽、packet 复制下载、样片登记、盲评批次隔离、揭晓、统计、目标清单、导出。
+- `src/web/favicon.svg`：本地图标，避免额外网络请求。
+- 浏览器烟测中发现并修正揭晓表列宽溢出：合并盲样 / 时间列，并为半宽面板设置可换行表格。
+
+### 3.5 Harness
+
+提交：`429a615` `docs: 新增冻结实验配置、样例项目与评分模板`
+
+- `harness/experiment.freeze.json`：3 个目标、逐镜 checks、A/B 登记顺序、预算 0、验收口径。
+- `harness/sample-script.md`、`harness/sample-project.json`：8 镜样例，目标 `shot-sample-01/02/06`。
+- `harness/scoring-example.json` / `.md`：人工构造的 3 镜评分样例与期望值，用于公式核对。
+- `harness/templates/attempt-registration.tsv`、`review-export.template.jsonl`。
+- 验证：`node scripts/score.mjs harness/scoring-example.json` 得到 A/B 首抽均 1/3 = 33.3%，与手工预期一致；模板 JSONL 可被脚本解析。
+
+## 4. 验证记录
+
+环境：Node.js v24.16.0（Git Bash 实测）、headless Chrome 158.0.8127.89、Windows x64。
+
+### 4.1 单元 / 集成测试
+
+命令：
+
+```bash
+npm test
+```
+
+结果：`tests 32`、`pass 32`、`fail 0`。覆盖拆镜、编辑 / 冲突 / 锁、重拆、packet、样片 / 盲评 / 指标、JSON 往返、独立评分脚本，以及 harness 样例项目 / 冻结配置 / 评分示例一致性。
+
+### 4.2 浏览器真实入口烟测
+
+启动 `node scripts/serve.mjs`，在 headless Chrome 中操作真实页面（1440×1000），验证：
+
+- 载入样例 → 整本拆镜：8 镜、2 个场景；
+- 镜头工作台：列表、编辑器、packet 均渲染；
+- 编辑主体、锁定后重抽：表单先保存 r1→r2，再重抽到 r3；锁定值保留，出现 3 条历史；
+- 登记 A / B 各 1 条 take 1；
+- 盲评：4 项 checks；盲评时登记表 / 统计 / 组别均隐藏；提交 2 条后恢复；
+- 统计：B / A 首抽均 12.5%（目标 8 镜中 1 镜有 take 1 命中；小样本提示正常）；
+- 揭晓：2 条 A/B 对照；
+- 刷新：localStorage 恢复项目；无未捕获异常、无 console.error，favicon 404 已修复。
+
+结果：32 / 32 项检查通过；临时烟测脚本和截图位于被忽略的本地目录，未纳入提交。
+
+### 4.3 导出、独立复算与导入往返
+
+同一浏览器会话继续验证：
+
+- 导出项目 JSON：8 镜 / 2 样例 / 2 盲评；
+- 下载 packet JSON：4 checks；
+- 导出评分数据 JSON 与盲评 JSONL：2 行均可解析；
+- `node scripts/score.mjs <导出的评分数据>`：退出码 0，输出 B 组首抽 `1/8 = 12.5%`，与页面一致；
+- 新建项目清空 → 用导出的项目 JSON 走页面导入确认 → 恢复 8 镜与 2 条盲评；
+- 刷新后仍存在。
+
+结果：16 / 16 项检查通过。
+
+### 4.4 评分示例复算
+
+```bash
+node scripts/score.mjs harness/scoring-example.json
+```
+
+结果：A / B 首抽均 `1/3 = 33.3%`；A 组全部尝试命中 1/2，B 组 2/4；合并命中 3/6；带小样本提示。该样例为人工构造，不代表真实视频结果。
+
+## 5. 提交记录
+
+| 提交 | 说明 |
+| --- | --- |
+| `9e73d4b` | 基线：移除旧双工具 harness 启动包（远端既有） |
+| `b6cbeaa` | 零依赖工程、数据模型、确定性拆镜引擎 |
+| `63509d1` | 镜头编辑、锁定、单镜重抽、packet |
+| `e656db7` | 样片登记、盲评、评分导出、独立复算 |
+| `e967df5` | 中文单页工作台与三块交互入口 |
+| `429a615` | 冻结实验配置、样例项目与评分模板 |
+| `e71b5bc` | harness 一致性测试（样例、冻结配置、评分示例） |
+| `75f2979` | harness 数据契约说明 |
+| 本次文档提交 | `README.md`、`docs/design.md`、`docs/harness.md`、本记录 |
+
+所有提交均为正常提交，未使用 amend / force push。远端核对见最终交付报告中的 `git fetch`、`git rev-parse`、`git ls-tree` 实际输出。
+
+## 6. 未覆盖与风险
+
+- 未进行任何付费视频生成 / API 调用，也没有自动投递；仓库内没有真实视频样片。
+- 浏览器烟测使用本地临时脚本与 headless Chrome，不是 `npm test` 的一部分，未随仓库分发。
+- 拆镜为启发式规则，复杂剧本可能需要人工调整；没有语义模型。
+- 盲评为人工填写，没有自动视频质量评分或统计显著性分析。
+- 单项目 localStorage 存储，受浏览器容量限制；大量 packetSnapshot 时需依赖 JSON 备份。
