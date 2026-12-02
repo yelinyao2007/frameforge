@@ -1,0 +1,15 @@
+{
+  "name": "frameforge-qoder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "帧序工坊：把剧本拆成可独立投喂视频模型的镜头，并用真实样片做盲评验收。",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test \"test/*.test.js\"",
+    "score": "node scripts/score.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
