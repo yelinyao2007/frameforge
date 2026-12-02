@@ -1,0 +1,147 @@
+{
+  "kind": "frameforge-experiment-freeze",
+  "schemaVersion": 1,
+  "experimentId": "frameforge-qoder-sample-01",
+  "frozenAt": "2026-12-02T00:00:00.000Z",
+  "status": "local-only",
+  "projectPath": "harness/sample-project.json",
+  "scriptPath": "harness/sample-script.md",
+  "profile": {
+    "id": "manual-text",
+    "version": 1
+  },
+  "targets": [
+    {
+      "shotId": "shot-sample-01",
+      "title": "第一场｜林夏把钥匙插进锁孔，停了半秒才推开门。屋…",
+      "source": {
+        "quote": "林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。",
+        "start": 14,
+        "end": 54
+      },
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ]
+    },
+    {
+      "shotId": "shot-sample-02",
+      "title": "第一场｜林夏开口说话，台词：「我回来了。」",
+      "source": {
+        "quote": "林夏：我回来了。",
+        "start": 56,
+        "end": 64
+      },
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ]
+    },
+    {
+      "shotId": "shot-sample-06",
+      "title": "第二场｜那人慢慢转过身来",
+      "source": {
+        "quote": "那人慢慢转过身来。",
+        "start": 158,
+        "end": 167
+      },
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ]
+    }
+  ],
+  "registrationOrder": [
+    {
+      "shotId": "shot-sample-01",
+      "arm": "A",
+      "take": 1
+    },
+    {
+      "shotId": "shot-sample-01",
+      "arm": "B",
+      "take": 1
+    },
+    {
+      "shotId": "shot-sample-02",
+      "arm": "A",
+      "take": 1
+    },
+    {
+      "shotId": "shot-sample-02",
+      "arm": "B",
+      "take": 1
+    },
+    {
+      "shotId": "shot-sample-06",
+      "arm": "A",
+      "take": 1
+    },
+    {
+      "shotId": "shot-sample-06",
+      "arm": "B",
+      "take": 1
+    }
+  ],
+  "blindReview": {
+    "shuffle": true,
+    "hideArm": true,
+    "queue": "buildBlindQueue(project, { seed })",
+    "note": "页面每次开始盲评重新打乱并隐藏组别；导出 JSONL 中的顺序即实际评审顺序。"
+  },
+  "budget": {
+    "paidVideoCalls": 0,
+    "paidApiSpendCny": 0,
+    "requiredAttemptsPerArmPerTarget": 1,
+    "plannedAttempts": 6,
+    "note": "本配置不调用任何付费视频生成或转写 API，也不自动投递任务；样片可留空做输入对照。"
+  },
+  "acceptance": {
+    "primaryMetric": "B 组首抽命中率 / A 组首抽命中率（对照）",
+    "requireCompleteChecks": true,
+    "recomputeWith": "node scripts/score.mjs <导出的评分数据.json>",
+    "smallSampleNote": "小样本仅描述本次实验，不构成统计显著性结论。"
+  }
+}

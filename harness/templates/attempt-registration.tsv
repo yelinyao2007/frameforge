@@ -1,0 +1,7 @@
+shotId	shotTitle	arm	take	sampleKind	sampleValue	registeredAt	notes
+shot-sample-01	第一场｜林夏把钥匙插进锁孔，停了半秒才推开门。屋…	A	1	none		<YYYY-MM-DDTHH:MM:SS.sssZ>	原剧本直投对照组
+shot-sample-01	第一场｜林夏把钥匙插进锁孔，停了半秒才推开门。屋…	B	1	none		<YYYY-MM-DDTHH:MM:SS.sssZ>	拆镜 packet 输入组
+shot-sample-02	第一场｜林夏开口说话，台词：「我回来了。」	A	1	none		<YYYY-MM-DDTHH:MM:SS.sssZ>	原剧本直投对照组
+shot-sample-02	第一场｜林夏开口说话，台词：「我回来了。」	B	1	none		<YYYY-MM-DDTHH:MM:SS.sssZ>	拆镜 packet 输入组
+shot-sample-06	第二场｜那人慢慢转过身来	A	1	none		<YYYY-MM-DDTHH:MM:SS.sssZ>	原剧本直投对照组
+shot-sample-06	第二场｜那人慢慢转过身来	B	1	none		<YYYY-MM-DDTHH:MM:SS.sssZ>	拆镜 packet 输入组

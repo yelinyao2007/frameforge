@@ -1,0 +1,542 @@
+{
+  "schemaVersion": 1,
+  "id": "project-harness-sample",
+  "name": "Harness 样例 · 旧公寓与天台",
+  "scriptText": "第一场 清晨·旧公寓客厅\n\n林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。\n\n林夏：我回来了。\n\n没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。\n\n第二场 夜晚·天台\n\n城市灯光在脚下铺开。林夏抱着纸箱走上天台，风把她的短发吹乱。\n\n她看见栏杆边站着一个人，脚步突然停住。\n\n那人慢慢转过身来。\n\n林夏：是你？\n\n纸箱从她手里滑落，在地上弹了一下。",
+  "rules": {
+    "revision": 1,
+    "profileId": "manual-text",
+    "targetShotIds": [
+      "shot-sample-01",
+      "shot-sample-02",
+      "shot-sample-06"
+    ]
+  },
+  "shots": [
+    {
+      "id": "shot-sample-01",
+      "revision": 1,
+      "title": "第一场｜林夏把钥匙插进锁孔，停了半秒才推开门。屋…",
+      "source": {
+        "quote": "林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。",
+        "start": 14,
+        "end": 54
+      },
+      "sceneLabel": "清晨·旧公寓客厅",
+      "fields": {
+        "subject": "林夏",
+        "action": "林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。",
+        "scene": "清晨·旧公寓客厅",
+        "framing": "中景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "林夏",
+            "action": "林夏把钥匙插进锁孔，停了半秒才推开门。屋里没有开灯，窗帘缝里漏进一线灰白的天光。",
+            "scene": "清晨·旧公寓客厅",
+            "framing": "中景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    },
+    {
+      "id": "shot-sample-02",
+      "revision": 1,
+      "title": "第一场｜林夏开口说话，台词：「我回来了。」",
+      "source": {
+        "quote": "林夏：我回来了。",
+        "start": 56,
+        "end": 64
+      },
+      "sceneLabel": "清晨·旧公寓客厅",
+      "fields": {
+        "subject": "林夏",
+        "action": "林夏开口说话，台词：「我回来了。」",
+        "scene": "清晨·旧公寓客厅",
+        "framing": "近景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "林夏",
+            "action": "林夏开口说话，台词：「我回来了。」",
+            "scene": "清晨·旧公寓客厅",
+            "framing": "近景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    },
+    {
+      "id": "shot-sample-03",
+      "revision": 1,
+      "title": "第一场｜没有人回答。她把背包放在沙发上，伸手擦掉…",
+      "source": {
+        "quote": "没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。",
+        "start": 66,
+        "end": 92
+      },
+      "sceneLabel": "清晨·旧公寓客厅",
+      "fields": {
+        "subject": "没有人回答",
+        "action": "没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。",
+        "scene": "清晨·旧公寓客厅",
+        "framing": "中景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "没有人回答",
+            "action": "没有人回答。她把背包放在沙发上，伸手擦掉餐桌上的灰。",
+            "scene": "清晨·旧公寓客厅",
+            "framing": "中景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    },
+    {
+      "id": "shot-sample-04",
+      "revision": 1,
+      "title": "第二场｜城市灯光在脚下铺开。林夏抱着纸箱走上天台…",
+      "source": {
+        "quote": "城市灯光在脚下铺开。林夏抱着纸箱走上天台，风把她的短发吹乱。",
+        "start": 105,
+        "end": 135
+      },
+      "sceneLabel": "夜晚·天台",
+      "fields": {
+        "subject": "城市灯光",
+        "action": "城市灯光在脚下铺开。林夏抱着纸箱走上天台，风把她的短发吹乱。",
+        "scene": "夜晚·天台",
+        "framing": "中景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "城市灯光",
+            "action": "城市灯光在脚下铺开。林夏抱着纸箱走上天台，风把她的短发吹乱。",
+            "scene": "夜晚·天台",
+            "framing": "中景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    },
+    {
+      "id": "shot-sample-05",
+      "revision": 1,
+      "title": "第二场｜她看见栏杆边站着一个人，脚步突然停住",
+      "source": {
+        "quote": "她看见栏杆边站着一个人，脚步突然停住。",
+        "start": 137,
+        "end": 156
+      },
+      "sceneLabel": "夜晚·天台",
+      "fields": {
+        "subject": "她",
+        "action": "她看见栏杆边站着一个人，脚步突然停住。",
+        "scene": "夜晚·天台",
+        "framing": "中景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "她",
+            "action": "她看见栏杆边站着一个人，脚步突然停住。",
+            "scene": "夜晚·天台",
+            "framing": "中景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    },
+    {
+      "id": "shot-sample-06",
+      "revision": 1,
+      "title": "第二场｜那人慢慢转过身来",
+      "source": {
+        "quote": "那人慢慢转过身来。",
+        "start": 158,
+        "end": 167
+      },
+      "sceneLabel": "夜晚·天台",
+      "fields": {
+        "subject": "那人慢慢转过身来",
+        "action": "那人慢慢转过身来。",
+        "scene": "夜晚·天台",
+        "framing": "中景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "那人慢慢转过身来",
+            "action": "那人慢慢转过身来。",
+            "scene": "夜晚·天台",
+            "framing": "中景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    },
+    {
+      "id": "shot-sample-07",
+      "revision": 1,
+      "title": "第二场｜林夏开口说话，台词：「是你？」",
+      "source": {
+        "quote": "林夏：是你？",
+        "start": 169,
+        "end": 175
+      },
+      "sceneLabel": "夜晚·天台",
+      "fields": {
+        "subject": "林夏",
+        "action": "林夏开口说话，台词：「是你？」",
+        "scene": "夜晚·天台",
+        "framing": "近景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "林夏",
+            "action": "林夏开口说话，台词：「是你？」",
+            "scene": "夜晚·天台",
+            "framing": "近景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    },
+    {
+      "id": "shot-sample-08",
+      "revision": 1,
+      "title": "第二场｜纸箱从她手里滑落，在地上弹了一下",
+      "source": {
+        "quote": "纸箱从她手里滑落，在地上弹了一下。",
+        "start": 177,
+        "end": 194
+      },
+      "sceneLabel": "夜晚·天台",
+      "fields": {
+        "subject": "纸箱",
+        "action": "纸箱从她手里滑落，在地上弹了一下。",
+        "scene": "夜晚·天台",
+        "framing": "中景",
+        "camera": "固定机位",
+        "lighting": "自然日光",
+        "style": "写实电影感",
+        "durationSec": 4,
+        "aspectRatio": "16:9",
+        "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+        "notes": ""
+      },
+      "lockedFields": [],
+      "checks": [
+        {
+          "id": "check-subject",
+          "label": "主体外观与剧本一致"
+        },
+        {
+          "id": "check-action",
+          "label": "动作/事件与剧本一致"
+        },
+        {
+          "id": "check-scene",
+          "label": "场景、光线与剧本氛围一致"
+        },
+        {
+          "id": "check-artifact",
+          "label": "画面无明显变形、穿模或水印"
+        }
+      ],
+      "status": "draft",
+      "history": [
+        {
+          "revision": 1,
+          "fields": {
+            "subject": "纸箱",
+            "action": "纸箱从她手里滑落，在地上弹了一下。",
+            "scene": "夜晚·天台",
+            "framing": "中景",
+            "camera": "固定机位",
+            "lighting": "自然日光",
+            "style": "写实电影感",
+            "durationSec": 4,
+            "aspectRatio": "16:9",
+            "negative": "画面闪烁、主体变形、肢体错位、文字水印、低清晰度",
+            "notes": ""
+          },
+          "changedAt": "2026-12-02T00:00:00.000Z",
+          "reason": "拆镜生成"
+        }
+      ],
+      "referenceIds": []
+    }
+  ],
+  "assets": [],
+  "attempts": [],
+  "reviews": [],
+  "createdAt": "2026-12-02T00:00:00.000Z",
+  "updatedAt": "2026-12-02T00:00:00.000Z"
+}

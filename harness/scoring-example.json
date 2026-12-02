@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 1,
+  "kind": "frameforge-score-bundle",
+  "exportedAt": "2026-12-02T00:00:00.000Z",
+  "note": "小样本仅描述本次实验，不构成统计显著性结论。",
+  "project": {
+    "id": "project-score-fixture",
+    "name": "手工评分样例",
+    "rulesRevision": 3,
+    "targetShotIds": [
+      "shot-1",
+      "shot-2",
+      "shot-3"
+    ],
+    "shots": [
+      {
+        "id": "shot-1",
+        "title": "测试镜头 1",
+        "checks": [
+          {
+            "id": "c1",
+            "label": "主体一致"
+          },
+          {
+            "id": "c2",
+            "label": "动作一致"
+          }
+        ]
+      },
+      {
+        "id": "shot-2",
+        "title": "测试镜头 2",
+        "checks": [
+          {
+            "id": "c1",
+            "label": "主体一致"
+          },
+          {
+            "id": "c2",
+            "label": "动作一致"
+          }
+        ]
+      },
+      {
+        "id": "shot-3",
+        "title": "测试镜头 3",
+        "checks": [
+          {
+            "id": "c1",
+            "label": "主体一致"
+          },
+          {
+            "id": "c2",
+            "label": "动作一致"
+          }
+        ]
+      }
+    ],
+    "attempts": [
+      {
+        "id": "a-shot1-t1",
+        "shotId": "shot-1",
+        "arm": "A",
+        "take": 1,
+        "sample": {
+          "kind": "none"
+        },
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      {
+        "id": "b-shot1-t1",
+        "shotId": "shot-1",
+        "arm": "B",
+        "take": 1,
+        "sample": {
+          "kind": "url",
+          "value": "https://example.com/1.mp4"
+        },
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      {
+        "id": "b-shot2-t1",
+        "shotId": "shot-2",
+        "arm": "B",
+        "take": 1,
+        "sample": {
+          "kind": "none"
+        },
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      {
+        "id": "b-shot2-t2",
+        "shotId": "shot-2",
+        "arm": "B",
+        "take": 2,
+        "sample": {
+          "kind": "none"
+        },
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      {
+        "id": "a-shot3-t1",
+        "shotId": "shot-3",
+        "arm": "A",
+        "take": 1,
+        "sample": {
+          "kind": "file",
+          "value": "a3.mp4"
+        },
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      {
+        "id": "b-shot3-t1",
+        "shotId": "shot-3",
+        "arm": "B",
+        "take": 1,
+        "sample": {
+          "kind": "none"
+        },
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      }
+    ],
+    "reviews": [
+      {
+        "attemptId": "a-shot1-t1",
+        "blindId": "盲样-01-a",
+        "items": [
+          {
+            "checkId": "c1",
+            "pass": true
+          },
+          {
+            "checkId": "c2",
+            "pass": false
+          }
+        ],
+        "overall": "miss",
+        "reviewedAt": "2026-12-02T08:30:00.000Z"
+      },
+      {
+        "attemptId": "b-shot1-t1",
+        "blindId": "盲样-02-b",
+        "items": [
+          {
+            "checkId": "c1",
+            "pass": true
+          },
+          {
+            "checkId": "c2",
+            "pass": true
+          }
+        ],
+        "overall": "hit",
+        "reviewedAt": "2026-12-02T08:30:00.000Z"
+      },
+      {
+        "attemptId": "b-shot2-t1",
+        "blindId": "盲样-03-c",
+        "items": [
+          {
+            "checkId": "c1",
+            "pass": false
+          },
+          {
+            "checkId": "c2",
+            "pass": true
+          }
+        ],
+        "overall": "miss",
+        "reviewedAt": "2026-12-02T08:30:00.000Z"
+      },
+      {
+        "attemptId": "b-shot2-t2",
+        "blindId": "盲样-04-d",
+        "items": [
+          {
+            "checkId": "c1",
+            "pass": true
+          },
+          {
+            "checkId": "c2",
+            "pass": true
+          }
+        ],
+        "overall": "hit",
+        "reviewedAt": "2026-12-02T08:30:00.000Z"
+      },
+      {
+        "attemptId": "a-shot3-t1",
+        "blindId": "盲样-05-e",
+        "items": [
+          {
+            "checkId": "c1",
+            "pass": true
+          },
+          {
+            "checkId": "c2",
+            "pass": true
+          }
+        ],
+        "overall": "hit",
+        "reviewedAt": "2026-12-02T08:30:00.000Z"
+      }
+    ]
+  }
+}
