@@ -1,0 +1,16 @@
+{
+  "text": "女孩推开房门。夕阳照着一把空椅。她站在门口，迟迟没有进去。",
+  "assets": [],
+  "shot": {
+    "id": "empty-room", "revision": 1, "source": "夕阳照着一把空椅。",
+    "subject": "空椅", "action": "呈现阳光落在空椅上的状态", "camera": "固定",
+    "framing": "门口视点，全景", "referenceIds": [], "exclude": ["人物入画"],
+    "checks": ["椅子无人", "夕阳落在椅面", "从门口看进去，全程无人入画"],
+    "lockedFields": ["framing"], "directorChoices": ["门口视点", "固定机位"]
+  },
+  "packet": {
+    "shotId": "empty-room", "shotRevision": 1, "rulesRevision": 1,
+    "profileId": "manual-text", "prompt": "从门口望向空房间，全景。一把空椅子位于画面中央，夕阳落在椅面。机位固定，整个镜头里只有房间与家具。",
+    "referenceIds": [], "parameters": {}, "warnings": ["实际画幅与时长由操作者在目标模型界面确认"]
+  }
+}
