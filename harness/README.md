@@ -21,7 +21,7 @@
 | `harness/scoring-example.json` | 人工构造的评分数据包，用于核对评分公式，不代表真实实验结果 |
 | `harness/scoring-example.md` | 评分示例的期望输出与复算方法 |
 | `harness/templates/attempt-registration.tsv` | 样片登记记录模板（6 条首抽记录） |
-| `harness/templates/review-export.template.jsonl` | 盲评 JSONL 导出模板，仅示意字段 |
+| `harness/templates/review-export.template.jsonl` | 盲评 JSONL 导出模板：首行完整 meta + 一条 review 示例 |
 
 ## 快速流程
 
@@ -48,10 +48,10 @@
 
 - 首抽：同一镜头、同一组别的 `take = 1`。
 - check 全部通过才记 `hit`；任一项不通过或缺少 check 记 `miss`。
-- 首抽命中率 = 目标镜头中首抽为 hit 的镜头数 / 目标镜头总数。未登记、未盲评都进入分母，并单独报告覆盖情况。
+- 首抽命中率 = 该组别中实际登记了 take 1 的目标镜头里，首抽为 hit 的镜头数 / 已登记 take 1 的目标镜头数。没有 take 1 的目标镜头计入 `noAttempt`，不进入分母；未盲评进入分母并单独报告。
 - B 组首抽命中率是主指标；A 组是同一批评审的对照。
 - 另报告「全部尝试命中数」「至少一次命中的镜头数」。
-- 目标镜头为空时页面按全部镜头计算；冻结实验应显式勾选目标清单，避免后续加镜改变分母。
+- 目标镜头为空时页面按全部镜头计算；冻结实验应显式勾选目标清单，避免后续加镜改变目标与覆盖口径。
 
 `scripts/score.mjs` 不 import 页面的评分实现，只复用数据校验常量，用独立实现复算同一公式。`harness/scoring-example.json` 用于验证这一点，详见 `harness/scoring-example.md`。
 

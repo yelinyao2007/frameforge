@@ -242,8 +242,7 @@ export function buildBlindQueue(project, { seed, limit } = {}) {
       attemptId: attempt.id,
       shotId: attempt.shotId,
       shotTitle: shot?.title || '未知镜头',
-      take: attempt.take,
-      sample: { ...attempt.sample },
+      sampleKind: attempt.sample?.kind || 'none',
       checks: checks.map((check) => ({ ...check }))
     };
   });
@@ -281,8 +280,8 @@ function emptyArmReport(label) {
 
 /**
  * 页面与 CLI 共用的评分定义：
- * - 首抽命中率：在目标镜头中，take=1 且盲评 overall=hit 的镜头数 / 目标镜头总数。
- *   未登记或未盲评的首抽按“未命中”计入分母，并单独报告覆盖情况。
+ * - 首抽命中率：在目标镜头中，已登记 take=1 的子集里，盲评 overall=hit 的镜头数 /
+ *   已登记 take=1 的目标镜头数。没有 take=1 的目标镜头计入 noAttempt，不进入分母。
  * - 全部尝试命中数：该组别所有 attempt 中盲评为 hit 的数量。
  * - 至少一次命中的镜头数：该组别中任一 attempt 盲评为 hit 的目标镜头数。
  */
@@ -319,7 +318,6 @@ export function computeMetrics(project, { now = nowIso() } = {}) {
     report.shots.withAttempts = armShots.size;
     report.shots.withAnyHit = hitShots.size;
 
-    report.firstTake.total = targetIds.length;
     for (const shotId of targetIds) {
       const shot = getShot(project, shotId);
       const firstTake = armAttempts.find((attempt) => attempt.shotId === shotId && attempt.take === 1);
@@ -334,6 +332,7 @@ export function computeMetrics(project, { now = nowIso() } = {}) {
         });
         continue;
       }
+      report.firstTake.total += 1;
       report.firstTake.attempted += 1;
       const review = reviewByAttempt.get(firstTake.id) || null;
       const hit = isHitReview(review);
@@ -353,7 +352,7 @@ export function computeMetrics(project, { now = nowIso() } = {}) {
     }
     report.firstTake.misses = report.firstTake.reviewed - report.firstTake.hits;
     report.firstTake.unreviewed = report.firstTake.attempted - report.firstTake.reviewed;
-    report.firstTake.rate = targetIds.length > 0 ? report.firstTake.hits / targetIds.length : null;
+    report.firstTake.rate = report.firstTake.total > 0 ? report.firstTake.hits / report.firstTake.total : null;
     report.firstTake.ratePct =
       report.firstTake.rate == null ? null : Math.round(report.firstTake.rate * 1000) / 10;
     byArm[arm] = report;
@@ -422,7 +421,24 @@ export function buildScoreBundle(project, { now = nowIso() } = {}) {
 export function reviewsToJsonl(project, { now = nowIso() } = {}) {
   const attemptById = new Map(project.attempts.map((attempt) => [attempt.id, attempt]));
   const shotById = new Map(project.shots.map((shot) => [shot.id, shot]));
-  return project.reviews
+  const meta = {
+    kind: 'frameforge-score-meta',
+    schemaVersion: 1,
+    exportedAt: now,
+    projectId: project.id,
+    projectName: project.name,
+    rulesRevision: project.rules.revision,
+    targetShotIds: getTargetShotIds(project),
+    shots: project.shots.map((shot) => ({ id: shot.id, title: shot.title })),
+    attempts: project.attempts.map((attempt) => ({
+      id: attempt.id,
+      shotId: attempt.shotId,
+      arm: attempt.arm,
+      take: attempt.take
+    })),
+    note: SMALL_SAMPLE_NOTE
+  };
+  const reviewLines = project.reviews
     .map((review) => {
       const attempt = attemptById.get(review.attemptId);
       if (!attempt) {
@@ -445,8 +461,8 @@ export function reviewsToJsonl(project, { now = nowIso() } = {}) {
         reviewedAt: review.reviewedAt
       });
     })
-    .filter(Boolean)
-    .join('\n');
+    .filter(Boolean);
+  return [JSON.stringify(meta), ...reviewLines].join('\n');
 }
 
 export function reviewedAttemptsForReveal(project) {

@@ -72,32 +72,34 @@ B 组样片登记时，packet 会被冻结进 attempt；之后即使继续编辑
 
 点击「开始盲评（打乱顺序）」后：
 
-- 只显示盲样、镜头标题、take、样片引用与 checks；
+- 只显示盲样、镜头标题、中性样片状态与 checks；不显示文件名、URL、take 或 A/B 字样；
 - 组别、登记表、统计与揭晓区隐藏；
+- URL 样片只显示「打开样片」按钮，点击时才从项目记录读取并校验链接；
 - 每条必须逐 check 选择通过 / 不通过，可加备注；
 - 提交最后一条后恢复完整视图。
 
-不要根据镜头标题或 take 猜测组别；如果需要严格外部盲评，可由第二位评审人操作，或只把盲评卡片截图交给评审人。
+不要根据镜头标题或样片状态猜测组别；如果需要严格外部盲评，可由第二位评审人操作，或只把盲评卡片截图交给评审人。
 
 ### 2.6 揭晓与统计
 
 完成后在「揭晓对照」查看 A/B 与结果。统计区显示：
 
-- B 组首抽命中率（主指标）与 A 组对照；
-- 首抽已评 / 目标覆盖；
+- B 组首抽命中率（主指标）与 A 组对照，均显示原始 `hits / total`；
+- 首抽已评 / 已登记首抽；
+- 首抽未登记 take 1（noAttempt）、首抽未盲评与完整目标镜头总数；
 - 全部尝试命中数；
 - 至少一次命中的镜头数；
-- 逐镜头首抽对照；
+- 仅列目标镜头的逐镜头首抽对照；
 - 小样本提示。
 
-目标清单必须保持 3 个；取消勾选会提升 rules revision，并改变分母，冻结实验不应发生。
+目标清单必须保持 3 个；取消勾选会提升 rules revision，并改变目标集合与 noAttempt / 首抽分母，冻结实验不应发生。
 
 ## 3. 导出与独立复算
 
 统计区提供：
 
 - 「导出评分数据 JSON」：`frameforge-score-*.json`，含项目元信息、目标清单、镜头 checks、attempts、reviews；
-- 「导出盲评 JSONL」：`frameforge-reviews-*.jsonl`，每行一条评审，含组别、items、overall；
+- 「导出盲评 JSONL」：`frameforge-reviews-*.jsonl`，首行是完整 meta（目标、shots、attempts），随后每行一条评审，含组别、items、overall；
 - 「复制复算命令」：显示对应 `node scripts/score.mjs <文件>`。
 
 独立脚本支持评分数据包、项目 JSON、JSONL：
@@ -117,16 +119,20 @@ target = rules.targetShotIds（为空时取全部镜头）
 firstTake(arm, shot) = attempts 中 arm 相同且 take == 1 的唯一记录
 hit(review) = review.overall == "hit" 且所有 items.pass == true
 
-rate(arm) = Σ target 中 firstTake 为 hit 的镜头数 / |target|
+denominator(arm) = target 中实际存在 firstTake 的镜头数
+rate(arm) = Σ denominator 中 firstTake 为 hit 的镜头数 / denominator(arm)
 ```
 
 覆盖字段：
 
-- `attempted`：有首抽记录的 target 数；
-- `reviewed`：首抽已提交评审的 target 数；
+- `total`：该组实际登记了 take 1 的目标镜头数，也是首抽分母；
+- `attempted`：等于 `total`；
+- `reviewed`：首抽已提交评审的镜头数，是 `total` 的子集；
 - `unreviewed`：有首抽但未盲评；
-- `noAttempt`：没有首抽；
+- `noAttempt`：目标镜头中没有 take 1，不计入分母；
 - `misses`：已评但未命中。
+
+完整目标清单长度单独记录为 `targets.total`；页面同时显示原始 `hits / total` 与 `noAttempt / unreviewed / 目标总数`，避免只看百分比误读覆盖度。
 
 全部尝试与镜头的辅助指标：
 
@@ -139,7 +145,7 @@ rate(arm) = Σ target 中 firstTake 为 hit 的镜头数 / |target|
 node scripts/score.mjs harness/scoring-example.json
 ```
 
-期望 A / B 首抽均为 1/3 = 33.3%，且 B 组首抽有 1 条未盲评；该示例是人工构造，不代表真实实验结果。
+期望 A 组 1/2 = 50%（1 个目标无 A 首抽，noAttempt=1），B 组 1/3 = 33.3%（1 条首抽未盲评）；该示例是人工构造，不代表真实实验结果。评分数据包、项目 JSON 与含 meta 的 JSONL 应复算出相同结果；旧格式 JSONL 仍可解析，但只能按已评审记录推断，CLI 会标注其局限。
 
 ## 5. 记录与归档
 

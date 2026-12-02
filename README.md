@@ -32,12 +32,12 @@ npm start
 - **整本重拆**：先显示保留 / 新增 / 移除预览；移除需确认；匹配镜头保留编辑与锁定。
 - **模型输入 packet**：`manual-text` profile 组装 prompt、负向提示、参数与 checks；可复制 / 下载；只纳入本镜勾选的参考资产。
 - **真实样片盲评**：A = 整本剧本，B = 镜头 packet；登记时冻结输入快照；盲评打乱顺序、隐藏组别，并临时隐藏可能泄露组别的区域。
-- **验收统计**：B / A 首抽命中率、覆盖情况、全部尝试命中、至少一次命中的镜头数；目标镜头可显式指定。
+- **验收统计**：B / A 首抽命中率（原始 hits / 已登记首抽）、noAttempt / 未盲评、全部尝试命中、至少一次命中的镜头数；目标镜头可显式指定。
 - **本地优先**：localStorage 自动保存，项目 JSON 导入 / 导出；不发起网络请求、不上传样片、不调用付费视频 API。
 
 ## 验收路径
 
-1. `npm test`：数据层、评分公式与 harness 一致性共 32 项测试。
+1. `npm test`：数据层、评分公式与 harness 一致性共 45 项测试。
 2. `npm start`：真实页面入口，三块工作区均可操作。
 3. 导入 `harness/sample-project.json`，按 `harness/experiment.freeze.json` 检查 3 个目标镜头。
 4. 按 `harness/README.md` 登记 A/B、盲评、导出。

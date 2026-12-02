@@ -375,7 +375,7 @@ function normalizeHistory(raw, fields, now, path, errors) {
   });
 }
 
-function normalizeShot(raw, index, now, errors) {
+function normalizeShot(raw, index, scriptText, assetIds, now, errors) {
   const path = `shots[${index}]`;
   if (!isPlainObject(raw)) {
     errors.push({ path, message: '必须是对象' });
@@ -410,21 +410,49 @@ function normalizeShot(raw, index, now, errors) {
     if (!Array.isArray(raw.referenceIds)) {
       errors.push({ path: `${path}.referenceIds`, message: '必须是数组' });
     } else {
-      for (const id of raw.referenceIds) {
+      for (const [referenceIndex, id] of raw.referenceIds.entries()) {
         if (typeof id !== 'string') {
           errors.push({ path: `${path}.referenceIds`, message: '元素必须是字符串' });
-        } else if (!referenceIds.includes(id)) {
-          referenceIds.push(id);
+        } else {
+          if (!assetIds.has(id)) {
+            errors.push({
+              path: `${path}.referenceIds[${referenceIndex}]`,
+              message: `引用了不存在的资产：${id}`
+            });
+          }
+          if (!referenceIds.includes(id)) {
+            referenceIds.push(id);
+          }
         }
       }
     }
   }
   const checks = normalizeChecks(raw.checks, `${path}.checks`, errors);
+  const source = normalizeSource(raw.source, `${path}.source`, errors);
+  if (
+    typeof scriptText === 'string' &&
+    Number.isInteger(source.start) &&
+    Number.isInteger(source.end) &&
+    source.start >= 0 &&
+    source.end >= source.start
+  ) {
+    if (source.end > scriptText.length) {
+      errors.push({
+        path: `${path}.source.end`,
+        message: `不能超过 scriptText 长度 ${scriptText.length}`
+      });
+    } else if (source.quote !== scriptText.slice(source.start, source.end)) {
+      errors.push({
+        path: `${path}.source.quote`,
+        message: '必须与 scriptText.slice(start, end) 完全一致'
+      });
+    }
+  }
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createId('shot'),
     revision: integerAtLeast(raw.revision, 1) ? raw.revision : 1,
     title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : `镜头 ${index + 1}`,
-    source: normalizeSource(raw.source, `${path}.source`, errors),
+    source,
     sceneLabel: typeof raw.sceneLabel === 'string' ? raw.sceneLabel : '',
     fields,
     lockedFields,
@@ -521,7 +549,7 @@ function normalizeAttempt(raw, index, shotIds, now, errors) {
   return attempt;
 }
 
-function normalizeReview(raw, index, attemptsById, now, errors) {
+function normalizeReview(raw, index, attemptsById, shotsById, now, errors) {
   const path = `reviews[${index}]`;
   if (!isPlainObject(raw)) {
     errors.push({ path, message: '必须是对象' });
@@ -531,10 +559,13 @@ function normalizeReview(raw, index, attemptsById, now, errors) {
   if (!attempt) {
     errors.push({ path: `${path}.attemptId`, message: '引用了不存在的样例' });
   }
+  const expectedChecks = attempt ? shotsById.get(attempt.shotId)?.checks : null;
+  const expectedIds = new Set((expectedChecks || []).map((check) => check.id));
   if (typeof raw.blindId !== 'string' || !raw.blindId.trim()) {
     errors.push({ path: `${path}.blindId`, message: '必须是非空字符串' });
   }
   const items = [];
+  const seenIds = new Set();
   if (!Array.isArray(raw.items) || raw.items.length === 0) {
     errors.push({ path: `${path}.items`, message: '必须是非空数组' });
   } else {
@@ -548,6 +579,16 @@ function normalizeReview(raw, index, attemptsById, now, errors) {
         errors.push({ path: `${itemPath}.checkId`, message: '必须是非空字符串' });
         return;
       }
+      if (expectedChecks && !expectedIds.has(item.checkId)) {
+        errors.push({
+          path: `${itemPath}.checkId`,
+          message: '不在该 attempt 所属镜头的 checks 中'
+        });
+      }
+      if (seenIds.has(item.checkId)) {
+        errors.push({ path: `${itemPath}.checkId`, message: `check 重复：${item.checkId}` });
+      }
+      seenIds.add(item.checkId);
       if (typeof item.pass !== 'boolean') {
         errors.push({ path: `${itemPath}.pass`, message: '必须是布尔值' });
         return;
@@ -563,9 +604,24 @@ function normalizeReview(raw, index, attemptsById, now, errors) {
       items.push(normalized);
     });
   }
+  if (expectedChecks) {
+    for (const check of expectedChecks) {
+      if (!seenIds.has(check.id)) {
+        errors.push({ path: `${path}.items`, message: `缺少 check：${check.id}` });
+      }
+    }
+  }
   const derivedOverall = items.length > 0 && items.every((item) => item.pass) ? 'hit' : 'miss';
   if (raw.overall != null && raw.overall !== 'hit' && raw.overall !== 'miss') {
     errors.push({ path: `${path}.overall`, message: '必须是 hit 或 miss' });
+  } else if (
+    (raw.overall === 'hit' || raw.overall === 'miss') &&
+    raw.overall !== derivedOverall
+  ) {
+    errors.push({
+      path: `${path}.overall`,
+      message: `与 items.every(pass) 的推导值 ${derivedOverall} 不一致`
+    });
   }
   return {
     attemptId: raw.attemptId,
@@ -623,30 +679,6 @@ function collectProject(input, now = nowIso()) {
     }
   }
 
-  const shots = [];
-  if (!Array.isArray(input.shots)) {
-    errors.push({ path: 'shots', message: '必须是数组' });
-  } else {
-    input.shots.forEach((raw, index) => {
-      const shot = normalizeShot(raw, index, now, errors);
-      if (shot) {
-        shots.push(shot);
-      }
-    });
-  }
-  const shotIds = new Set();
-  for (const shot of shots) {
-    if (shotIds.has(shot.id)) {
-      errors.push({ path: 'shots', message: `镜头 id 重复：${shot.id}` });
-    }
-    shotIds.add(shot.id);
-  }
-  for (const id of targetShotIds) {
-    if (!shotIds.has(id)) {
-      errors.push({ path: 'rules.targetShotIds', message: `引用了不存在的镜头：${id}` });
-    }
-  }
-
   const assets = [];
   if (!Array.isArray(input.assets)) {
     errors.push({ path: 'assets', message: '必须是数组' });
@@ -664,6 +696,33 @@ function collectProject(input, now = nowIso()) {
       errors.push({ path: 'assets', message: `资产 id 重复：${asset.id}` });
     }
     assetIds.add(asset.id);
+  }
+
+  const scriptText = typeof input.scriptText === 'string' ? input.scriptText : '';
+  const shots = [];
+  if (!Array.isArray(input.shots)) {
+    errors.push({ path: 'shots', message: '必须是数组' });
+  } else {
+    input.shots.forEach((raw, index) => {
+      const shot = normalizeShot(raw, index, scriptText, assetIds, now, errors);
+      if (shot) {
+        shots.push(shot);
+      }
+    });
+  }
+  const shotIds = new Set();
+  const shotsById = new Map();
+  for (const shot of shots) {
+    if (shotIds.has(shot.id)) {
+      errors.push({ path: 'shots', message: `镜头 id 重复：${shot.id}` });
+    }
+    shotIds.add(shot.id);
+    shotsById.set(shot.id, shot);
+  }
+  for (const id of targetShotIds) {
+    if (!shotIds.has(id)) {
+      errors.push({ path: 'rules.targetShotIds', message: `引用了不存在的镜头：${id}` });
+    }
   }
 
   const attempts = [];
@@ -701,7 +760,7 @@ function collectProject(input, now = nowIso()) {
     errors.push({ path: 'reviews', message: '必须是数组' });
   } else {
     input.reviews.forEach((raw, index) => {
-      const review = normalizeReview(raw, index, attemptsById, now, errors);
+      const review = normalizeReview(raw, index, attemptsById, shotsById, now, errors);
       if (review) {
         reviews.push(review);
       }
@@ -719,7 +778,7 @@ function collectProject(input, now = nowIso()) {
     schemaVersion: SCHEMA_VERSION,
     id: typeof input.id === 'string' ? input.id : '',
     name: typeof input.name === 'string' ? input.name : '',
-    scriptText: typeof input.scriptText === 'string' ? input.scriptText : '',
+    scriptText,
     rules: {
       revision: integerAtLeast(rulesRaw.revision, 1) ? rulesRaw.revision : 1,
       profileId,

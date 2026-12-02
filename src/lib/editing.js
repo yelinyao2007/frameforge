@@ -156,6 +156,19 @@ export function updateShot(
     if (!checksResult.ok) {
       return { ok: false, code: 'invalid-checks', message: checksResult.message };
     }
+    if (JSON.stringify(checksResult.checks) !== JSON.stringify(current.checks)) {
+      const reviewedAttemptIds = new Set(project.reviews.map((review) => review.attemptId));
+      const hasReviewedAttempt = project.attempts.some(
+        (attempt) => attempt.shotId === shotId && reviewedAttemptIds.has(attempt.id)
+      );
+      if (hasReviewedAttempt) {
+        return {
+          ok: false,
+          code: 'checks-locked-by-review',
+          message: '该镜头已有盲评记录，不能修改 checks；否则历史盲评将与镜头 checks 不一致，导致项目无法重新导入。'
+        };
+      }
+    }
   }
 
   let lockedResult;

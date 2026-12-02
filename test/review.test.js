@@ -60,13 +60,29 @@ test('盲评队列：打乱、隐藏组别、可复现', () => {
   assert.equal(first.length, 8);
   for (const item of first) {
     assert.equal(Object.hasOwn(item, 'arm'), false, '盲评队列不得包含组别');
+    assert.equal(Object.hasOwn(item, 'take'), false, '盲评队列不得包含 take');
+    assert.equal(Object.hasOwn(item, 'sample'), false, '盲评队列不得包含样片值');
     assert.equal(Object.hasOwn(item, 'packetSnapshot'), false);
     assert.ok(item.blindId.startsWith('盲样-'));
+    assert.equal(item.sampleKind, 'none');
     assert.ok(item.checks.length > 0);
   }
   const shuffled = seededShuffle([1, 2, 3, 4, 5], 7);
   assert.deepEqual(shuffled, seededShuffle([1, 2, 3, 4, 5], 7));
   assert.notDeepEqual(shuffled, [1, 2, 3, 4, 5]);
+});
+
+test('盲评队列：只暴露样片类型，不泄露 URL / 本地文件名 / take / 组别', () => {
+  const queue = buildBlindQueue({ ...buildScoreFixture(), reviews: [] }, { seed: 1 });
+  const text = JSON.stringify(queue);
+  assert.equal(text.includes('https://example.com/1.mp4'), false);
+  assert.equal(text.includes('a3.mp4'), false);
+  assert.equal(text.includes('"take"'), false);
+  assert.equal(text.includes('"arm"'), false);
+  const urlItem = queue.find((item) => item.attemptId === 'b-shot1-t1');
+  const fileItem = queue.find((item) => item.attemptId === 'a-shot3-t1');
+  assert.equal(urlItem.sampleKind, 'url');
+  assert.equal(fileItem.sampleKind, 'file');
 });
 
 test('盲评提交：逐项 check 决定命中，重复提交被拒绝', () => {
@@ -127,8 +143,10 @@ test('评分公式与手工样例一致（A/B 与合并）', () => {
     assert.equal(actual.shots.withAttempts, expected.shots.withAttempts);
     assert.equal(actual.shots.withAnyHit, expected.shots.withAnyHit);
   }
-  assert.equal(metrics.byArm.A.firstTake.rate, 1 / 3);
+  assert.equal(metrics.byArm.A.firstTake.rate, 1 / 2);
   assert.equal(metrics.byArm.B.firstTake.rate, 1 / 3);
+  assert.equal(metrics.byArm.A.firstTake.noAttempt, 1);
+  assert.equal(metrics.byArm.B.firstTake.noAttempt, 0);
   assert.equal(metrics.combined.attempts.hits, EXPECTED_SCORE.combined.attempts.hits);
   assert.equal(metrics.combined.attempts.total, EXPECTED_SCORE.combined.attempts.total);
   assert.equal(metrics.combined.shotsWithAnyHit, EXPECTED_SCORE.combined.shotsWithAnyHit);
@@ -145,9 +163,20 @@ test('导出：评分 bundle 目标清单完整，JSONL 每行可解析且含揭
 
   const jsonl = reviewsToJsonl(project, { now: LATER });
   const lines = jsonl.split('\n').filter(Boolean);
-  assert.equal(lines.length, 5);
-  const records = lines.map((line) => JSON.parse(line));
-  assert.ok(records.every((record) => record.kind === 'frameforge-review'));
-  assert.ok(records.some((record) => record.arm === 'B' && record.take === 2));
-  assert.ok(records.every((record) => record.items.length === 2));
+  assert.equal(lines.length, 6);
+  const [meta, ...reviewRecords] = lines.map((line) => JSON.parse(line));
+  assert.equal(meta.kind, 'frameforge-score-meta');
+  assert.equal(meta.schemaVersion, 1);
+  assert.equal(meta.projectId, project.id);
+  assert.equal(meta.projectName, project.name);
+  assert.equal(meta.rulesRevision, 3);
+  assert.deepEqual(meta.targetShotIds, ['shot-1', 'shot-2', 'shot-3']);
+  assert.deepEqual(
+    meta.attempts.map(({ id, shotId, arm, take }) => ({ id, shotId, arm, take })),
+    project.attempts.map(({ id, shotId, arm, take }) => ({ id, shotId, arm, take }))
+  );
+  assert.equal(meta.exportedAt, LATER);
+  assert.ok(reviewRecords.every((record) => record.kind === 'frameforge-review'));
+  assert.ok(reviewRecords.some((record) => record.arm === 'B' && record.take === 2));
+  assert.ok(reviewRecords.every((record) => record.items.length === 2));
 });

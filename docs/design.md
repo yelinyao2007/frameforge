@@ -227,7 +227,8 @@ splitScript(scriptText, { now })
 
 ### 盲评
 
-- `buildBlindQueue` 只包含未评审 attempt；用种子洗牌；返回项只含 `blindId / attemptId / shotId / shotTitle / take / sample / checks`，不含 arm 或 packet。
+- `buildBlindQueue` 只包含未评审 attempt；用种子洗牌；返回项只含 `blindId / attemptId / shotId / shotTitle / sampleKind / checks`，不含 arm、take、样片值或 packet。
+- 盲评卡片只显示中性样片状态（「无样片（仅输入对照）」「URL 样片已登记」「本地样片已登记」）；URL 通过无 `href` 的「打开样片」按钮触发，处理器按 `attemptId` 回查项目并再次校验 `http/https`，不在可见文本或链接属性中暴露 URL。
 - 页面批次进行时临时隐藏样片登记表、统计与揭晓区，避免从其他区域反推组别；提交最后一条后恢复。
 - 提交校验：attempt 存在、未被评审、items 与镜头 checks 完全一致；`overall = items.every(pass)`。
 - 「稍后继续」丢弃未提交填写；下次重新洗牌。所有盲评结果仍保留 blindId，便于导出审计。
@@ -239,10 +240,12 @@ splitScript(scriptText, { now })
 ```text
 首抽 = 该镜该组 take == 1 的 attempt
 首抽命中 = 存在该 attempt，且已提交 review，且 review.overall == hit
-首抽命中率 = 首抽命中的目标镜头数 / 目标镜头总数
+首抽分母 = 该组别中实际登记了 take 1 的目标镜头数
+首抽命中率 = 首抽命中的目标镜头数 / 首抽分母
 ```
 
-- 未登记、未盲评、未命中都进入分母；同时报告 `attempted / reviewed / noAttempt / unreviewed`。
+- 没有 take 1 的目标镜头计入 `noAttempt`，不进入分母；未盲评仍进入分母，并单独报告 `unreviewed`。
+- 因此 `attempted === total`，`reviewed` 是 `total` 的子集；`targets.total` 始终是完整目标清单长度。
 - 另报告：
   - 全部尝试命中数 = 该组所有已评 attempt 中 hit 数；
   - 至少一次命中的镜头数 = 该组在目标镜头中至少有一条 hit attempt 的镜头数。
@@ -254,9 +257,12 @@ splitScript(scriptText, { now })
 - localStorage key：`frameforge.project.v1`，保存完整项目 JSON。
 - 页面启动读取并归一化；读取失败时打开空白项目并在 toast 中说明，不立即覆盖原存储。
 - 项目导入：先 `parseProjectJson` 校验 schema、字段、ID、引用；通过后弹确认，再替换当前项目。
+- 导入校验还会拒绝：`source.quote` 与 `scriptText.slice(start, end)` 不一致；`referenceIds` 指向不存在的资产；review 的 items 与 attempt 所属镜头的 checks 不完整、重复或含额外 check；显式 `overall` 与 `items.every(pass)` 的推导值不一致。错误路径定位到具体镜头 / review / item。
+- 已有盲评的镜头禁止修改 checks（`checks-locked-by-review`），避免生成无法重新导入的历史数据；其他字段仍可编辑。
 - 项目导出：完整 JSON；`serializeProject` 末尾换行。
 - 评分数据包：`buildScoreBundle` 内含项目元信息、目标镜头、镜头 checks、attempts、reviews；不包含 packetSnapshot 大文本与 scriptText。
-- 盲评 JSONL：每条含 group 揭晓信息、items、overall；独立脚本可按 JSONL 复算（目标镜头按出现过的 shotId 推断，适合快速核对）。
+- 盲评 JSONL：首行是 `frameforge-score-meta`，含 `schemaVersion / projectId / projectName / rulesRevision / targetShotIds / shots / attempts / exportedAt`；随后每行一条 `frameforge-review`，保留 arm / take 供揭晓审计。独立脚本按 meta 的完整目标与 attempts 复算，分母与页面一致。
+- 旧格式 JSONL（无 meta）仍可解析，但只能按已出现过的 shotId 推断目标与 attempts；CLI 的 `sourceKind` 会明确标注「不等同页面完整分母」。
 - 跨标签页：监听 `storage` 事件，重新载入并重置编辑状态；避免两个标签页静默覆盖。
 
 ## 10. Web 层
@@ -266,22 +272,22 @@ splitScript(scriptText, { now })
   1. 剧本与拆镜：原文、样例、整本拆镜、重拆预览、镜头摘要。
   2. 镜头工作台：搜索、列表、字段表单、锁、checks、资产、历史、冲突框、重抽、packet。
   3. 样片与盲评：登记、attempt 表、盲评批次、揭晓、统计、目标清单、导出。
-- 所有用户内容经 `esc()` 转义；外部样片 URL 仅允许 `http/https`，用 `noopener noreferrer` 打开。
+- 所有用户内容经 `esc()` 转义；外部样片 URL 仅允许 `http/https`，用 `noopener noreferrer` 打开；盲评期 URL 不写入可见文本或 `href`。
 - 状态提示：顶部自动保存状态、保存 / 冲突 / 警告 toast、packet 警告、小样本提示、盲评进度。
 - 事件使用 `data-action` 委托；表单提交阻止默认行为并调用核心库。
 - 页面不发起任何 fetch/XHR；复制使用 Clipboard API 或兜底 `execCommand`；下载使用 Blob URL。
 
 ## 11. 测试
 
-- `node --test` 32 项，覆盖：
+- `node --test` 45 项，覆盖：
   - 拆镜：空输入、场标题、偏移一致性、重复文本、长动作、对白主体、确定性；
-  - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认；
+  - 编辑：revision / history、冲突差异、锁保留、单镜隔离、全锁错误、重拆预览与确认、盲评后 checks 锁定；
   - packet：完整性、资产过滤、警告、rulesRevision；
-  - 样片与盲评：B 快照、take 递增、盲评洗牌 / 隐藏、hit / duplicate、手工指标、导出；
-  - 导入校验：往返、非法 JSON / schema、重复 ID / 未知引用；
-  - 独立脚本：手工期望、bundle、JSONL、项目 JSON 一致性；
-  - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值。
-- 浏览器烟测（本机 headless Chrome）验证真实入口、拆镜、编辑 / 锁定 / 重抽、登记、盲评隐藏、统计、揭晓、刷新恢复、导出 / 导入与独立脚本一致性；详见 `docs/qoder-development-log.md`。该烟测脚本为临时验收脚本，未纳入仓库。
+  - 样片与盲评：B 快照、take 递增、盲评洗牌 / 隐藏、队列不泄露 URL / 文件名 / take / 组别、hit / duplicate、手工指标、导出；
+  - 导入校验：往返、非法 JSON / schema、重复 ID / 未知引用、五类非法 review / source / reference 形态、错误路径；
+  - 独立脚本：手工期望、bundle、meta JSONL、旧格式 JSONL、项目 JSON 四路口径一致性、JSONL 引用与坏行报错；
+  - harness：样例项目可导入、冻结目标 / checks 一致、预算 0 与登记顺序完整、评分示例期望值、模板 meta 行。
+- 浏览器烟测（本机 headless Chrome）验证真实入口、拆镜、编辑 / 锁定 / 重抽、登记、盲评隐藏、新首抽分母、逐镜头目标过滤、中性样片状态 / 安全打开 URL、统计、揭晓、刷新恢复、导出 / 导入与独立脚本一致性；详见 `docs/qoder-development-log.md`。该烟测脚本为临时验收脚本，未纳入仓库。
 
 ## 12. 关键取舍
 

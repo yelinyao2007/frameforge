@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseProjectJson } from '../src/lib/model.js';
-import { scoreData } from '../scripts/score.mjs';
+import { interpretInput, scoreData } from '../scripts/score.mjs';
 
 function readJson(relativePath) {
   return JSON.parse(readFileSync(relativePath, 'utf8'));
@@ -55,15 +55,31 @@ test('harness 评分示例与独立评分期望一致，模板 JSONL 可解析',
   });
 
   assert.equal(metrics.byArm.A.firstTake.hits, 1);
-  assert.equal(metrics.byArm.A.firstTake.total, 3);
+  assert.equal(metrics.byArm.A.firstTake.total, 2);
+  assert.equal(metrics.byArm.A.firstTake.noAttempt, 1);
   assert.equal(metrics.byArm.B.firstTake.hits, 1);
   assert.equal(metrics.byArm.B.firstTake.unreviewed, 1);
   assert.equal(metrics.combined.attempts.hits, 3);
   assert.equal(metrics.combined.attempts.reviewed, 5);
 
-  const template = JSON.parse(
-    readFileSync('harness/templates/review-export.template.jsonl', 'utf8').trim()
-  );
+  const templateText = readFileSync('harness/templates/review-export.template.jsonl', 'utf8');
+  const templateLines = templateText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  assert.equal(templateLines.length, 2);
+  const [meta, template] = templateLines.map((line) => JSON.parse(line));
+  assert.equal(meta.kind, 'frameforge-score-meta');
+  assert.equal(meta.schemaVersion, 1);
+  assert.deepEqual(meta.targetShotIds, ['shot-sample-01', 'shot-sample-02', 'shot-sample-06']);
+  assert.ok(Array.isArray(meta.attempts) && meta.attempts.length > 0);
   assert.equal(template.kind, 'frameforge-review');
+  assert.ok(meta.attempts.some((attempt) => attempt.id === template.attemptId));
   assert.ok(Array.isArray(template.items) && template.items.length > 0);
+
+  const templateInput = interpretInput(templateText, 'review-export.template.jsonl');
+  assert.equal(templateInput.sourceKind, 'JSONL（含 frameforge-score-meta，目标与 attempts 完整）');
+  assert.deepEqual(templateInput.targetShotIds, meta.targetShotIds);
+  assert.equal(templateInput.attempts.length, meta.attempts.length);
+  assert.equal(templateInput.reviews.length, 1);
 });

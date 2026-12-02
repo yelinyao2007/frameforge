@@ -243,6 +243,53 @@ EVENTS exceptions=0 consoleErrors=0 logErrors=0
 
 临时复现、烟测脚本与截图仍位于 Git 忽略目录，不随仓库分发。
 
+### 4.7 M1–M4 导入校验、首抽分母、盲评隐私与 JSONL 口径修复
+
+先在 Git 忽略目录复现四项问题：
+
+```text
+M1：5 类非法项目全部 ACCEPT
+M2：3 个目标、A/B 仅 shot1 有 take1 时，页面/评分包均为 A 0/3、B 1/3
+M3：盲评项字段包含 take 与 sample，URL 样片值直接进入队列
+M4：旧 JSONL 只有评审行，CLI targets=1，与页面 targets=3 不一致
+```
+
+修复后同一复现脚本：
+
+```text
+M1：5 类非法项目全部 REJECT，错误路径定位到 review item / overall / shot source / referenceIds
+M2：页面与评分包 CLI 均为 A 0/1（noAttempt=2、unreviewed=1）、B 1/1（noAttempt=2）
+M3：盲评项字段为 blindId/attemptId/shotId/shotTitle/sampleKind/checks，take 与 sample 均不存在
+M4：JSONL 首行 meta + review；CLI targets=3；bundle / 项目 JSON / JSONL 三种输入结果一致
+```
+
+实现：
+
+- `src/lib/model.js`：校验 source quote 与偏移一致、referenceIds 存在；review items 必须与 attempt 所属镜头 checks 完全一致，拒绝重复 / 额外 / 缺失 checkId，显式 overall 必须等于推导值。
+- `src/lib/editing.js`：已有盲评的镜头拒绝修改 checks（`checks-locked-by-review`）。
+- `src/lib/review.js`：首抽分母改为实际登记 take 1 的目标镜头数，noAttempt 单独统计；盲评队列不再返回 take / sample 值；JSONL 先导出自描述 meta。
+- `scripts/score.mjs`：同步分母；解析 meta + reviews，校验 target / attempt 引用与重复；旧格式保持兼容并标注推断口径。
+- `src/web/app.js`：统计显示原始 hits/total 与 noAttempt / unreviewed / 目标总数；逐镜头表只列目标；盲评卡只显示中性样片状态，URL 通过无 href 按钮回查项目后安全打开。
+
+验证：
+
+```text
+npm test
+tests 45 / pass 45 / fail 0
+
+M2/M3 headless Chrome（1440×1000）
+RESULT 34/34 checks passed
+EVENTS exceptions=0 consoleErrors=0 logErrors=0
+```
+
+无 attempt 目标复算（3 个目标，A/B 仅 shot1 take1，A 未盲评、B 命中）：
+
+```text
+页面 / bundle / 项目 JSON / JSONL：
+A = 0/1 = 0%（目标 3，noAttempt 2，未盲评 1）
+B = 1/1 = 100%（目标 3，noAttempt 2，未盲评 0）
+```
+
 ## 5. 提交记录
 
 | 提交 | 说明 |

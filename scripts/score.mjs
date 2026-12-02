@@ -5,7 +5,9 @@
  * 支持的输入：
  * - 页面导出的「评分数据 JSON」（kind=frameforge-score-bundle）
  * - 项目 JSON 导出文件
- * - 盲评记录 JSONL（每条记录包含 arm/take/items/overall，目标镜头按出现过的 shotId 推断）
+ * - 盲评记录 JSONL：
+ *   - 新格式：首行 frameforge-score-meta（完整目标 / shots / attempts），随后 frameforge-review
+ *   - 旧格式：只有评审行，目标与 attempts 按出现记录推断，CLI 会标注口径局限
  *
  * 用法：
  *   node scripts/score.mjs <文件> [--json]
@@ -74,7 +76,7 @@ export function scoreData(input) {
     }
 
     const firstTake = {
-      total: targetShotIds.length,
+      total: 0,
       attempted: 0,
       reviewed: 0,
       hits: 0,
@@ -92,6 +94,7 @@ export function scoreData(input) {
         firstTake.results.push({ shotId, hit: false, reviewed: false, attemptId: null });
         continue;
       }
+      firstTake.total += 1;
       firstTake.attempted += 1;
       const review = reviewByAttempt.get(candidate.id);
       const hit = isHit(review);
@@ -110,7 +113,7 @@ export function scoreData(input) {
     }
     firstTake.misses = firstTake.reviewed - firstTake.hits;
     firstTake.unreviewed = firstTake.attempted - firstTake.reviewed;
-    firstTake.rate = targetShotIds.length > 0 ? firstTake.hits / targetShotIds.length : null;
+    firstTake.rate = firstTake.total > 0 ? firstTake.hits / firstTake.total : null;
     firstTake.ratePct =
       firstTake.rate == null ? null : Math.round(firstTake.rate * 1000) / 10;
 
@@ -150,6 +153,7 @@ export function scoreData(input) {
 
   return {
     targetShotIds,
+    targets: { total: targetShotIds.length, ids: targetShotIds },
     byArm,
     combined: {
       attempts: {
@@ -170,43 +174,223 @@ function parseJsonl(text) {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  const records = [];
-  for (const line of lines) {
+  if (lines.length === 0) {
+    throw new ProjectValidationError([{ path: 'JSONL', message: '文件没有有效记录' }]);
+  }
+  const entries = [];
+  lines.forEach((line, index) => {
+    const lineNo = index + 1;
     let record;
     try {
       record = JSON.parse(line);
     } catch (error) {
-      throw new ProjectValidationError([{ path: 'JSONL', message: `行解析失败：${error.message}` }]);
-    }
-    if (record.kind !== 'frameforge-review') {
       throw new ProjectValidationError([
-        { path: 'JSONL', message: `未知记录 kind：${String(record.kind)}` }
+        { path: `JSONL 第 ${lineNo} 行`, message: `行解析失败：${error.message}` }
       ]);
     }
-    records.push(record);
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      throw new ProjectValidationError([
+        { path: `JSONL 第 ${lineNo} 行`, message: '记录必须是 JSON 对象' }
+      ]);
+    }
+    if (record.kind !== 'frameforge-score-meta' && record.kind !== 'frameforge-review') {
+      throw new ProjectValidationError([
+        { path: `JSONL 第 ${lineNo} 行`, message: `未知记录 kind：${String(record.kind)}` }
+      ]);
+    }
+    entries.push({ record, lineNo });
+  });
+
+  const metaEntries = entries.filter(({ record }) => record.kind === 'frameforge-score-meta');
+  const reviewEntries = entries.filter(({ record }) => record.kind === 'frameforge-review');
+  if (metaEntries.length > 1) {
+    throw new ProjectValidationError([{ path: 'JSONL', message: '只能包含一条 frameforge-score-meta' }]);
   }
-  if (records.length === 0) {
-    throw new ProjectValidationError([{ path: 'JSONL', message: '文件没有有效记录' }]);
+
+  if (metaEntries.length === 0) {
+    if (reviewEntries.length === 0) {
+      throw new ProjectValidationError([{ path: 'JSONL', message: '文件没有有效记录' }]);
+    }
+    const attempts = [];
+    const reviews = [];
+    const seenAttemptIds = new Set();
+    for (const { record, lineNo } of reviewEntries) {
+      const path = `JSONL 第 ${lineNo} 行`;
+      if (
+        typeof record.attemptId !== 'string' ||
+        !record.attemptId.trim() ||
+        typeof record.shotId !== 'string' ||
+        !record.shotId.trim() ||
+        !ARMS.includes(record.arm) ||
+        !Number.isInteger(record.take)
+      ) {
+        throw new ProjectValidationError([
+          { path, message: '记录缺少 attemptId / shotId / arm / take' }
+        ]);
+      }
+      if (seenAttemptIds.has(record.attemptId)) {
+        throw new ProjectValidationError([{ path, message: `重复的 attemptId：${record.attemptId}` }]);
+      }
+      seenAttemptIds.add(record.attemptId);
+      attempts.push({
+        id: record.attemptId,
+        shotId: record.shotId,
+        arm: record.arm,
+        take: record.take
+      });
+      reviews.push({
+        attemptId: record.attemptId,
+        blindId: record.blindId,
+        items: record.items,
+        overall: record.overall,
+        reviewedAt: record.reviewedAt
+      });
+    }
+    const targetShotIds = [...new Set(attempts.map((attempt) => attempt.shotId))];
+    return {
+      targetShotIds,
+      attempts,
+      reviews,
+      sourceKind: 'JSONL（旧格式：目标与 attempts 按评审记录推断，不等同页面完整分母）'
+    };
+  }
+
+  const { record: meta, lineNo: metaLine } = metaEntries[0];
+  const metaPath = `JSONL 第 ${metaLine} 行`;
+  if (meta.schemaVersion !== 1) {
+    throw new ProjectValidationError([
+      { path: `${metaPath}.schemaVersion`, message: '仅支持 1' }
+    ]);
+  }
+  if (!Array.isArray(meta.targetShotIds)) {
+    throw new ProjectValidationError([
+      { path: `${metaPath}.targetShotIds`, message: '必须是数组' }
+    ]);
+  }
+  const targetShotIds = [];
+  const targetIds = new Set();
+  meta.targetShotIds.forEach((id, index) => {
+    if (typeof id !== 'string' || !id.trim()) {
+      throw new ProjectValidationError([
+        { path: `${metaPath}.targetShotIds[${index}]`, message: '必须是非空字符串' }
+      ]);
+    }
+    if (targetIds.has(id)) {
+      throw new ProjectValidationError([
+        { path: `${metaPath}.targetShotIds[${index}]`, message: `重复的目标镜头：${id}` }
+      ]);
+    }
+    targetIds.add(id);
+    targetShotIds.push(id);
+  });
+  if (!Array.isArray(meta.attempts)) {
+    throw new ProjectValidationError([{ path: `${metaPath}.attempts`, message: '必须是数组' }]);
   }
   const attempts = [];
-  const reviews = [];
-  for (const record of records) {
+  const attemptById = new Map();
+  const attemptKeys = new Set();
+  meta.attempts.forEach((attempt, index) => {
+    const path = `${metaPath}.attempts[${index}]`;
     if (
-      typeof record.attemptId !== 'string' ||
-      typeof record.shotId !== 'string' ||
-      !ARMS.includes(record.arm) ||
-      !Number.isInteger(record.take)
+      !attempt ||
+      typeof attempt !== 'object' ||
+      Array.isArray(attempt) ||
+      typeof attempt.id !== 'string' ||
+      !attempt.id.trim() ||
+      typeof attempt.shotId !== 'string' ||
+      !attempt.shotId.trim() ||
+      !ARMS.includes(attempt.arm) ||
+      !Number.isInteger(attempt.take) ||
+      attempt.take < 1
     ) {
       throw new ProjectValidationError([
-        { path: 'JSONL', message: '记录缺少 attemptId / shotId / arm / take' }
+        { path, message: 'attempt 必须包含非空 id / shotId、合法 arm 与正整数 take' }
       ]);
     }
-    attempts.push({
-      id: record.attemptId,
-      shotId: record.shotId,
-      arm: record.arm,
-      take: record.take
+    if (attemptById.has(attempt.id)) {
+      throw new ProjectValidationError([{ path: `${path}.id`, message: `重复的 attempt id：${attempt.id}` }]);
+    }
+    const key = `${attempt.shotId}::${attempt.arm}::${attempt.take}`;
+    if (attemptKeys.has(key)) {
+      throw new ProjectValidationError([
+        { path, message: `同一镜头、组别与 take 重复：${key}` }
+      ]);
+    }
+    const normalized = {
+      id: attempt.id,
+      shotId: attempt.shotId,
+      arm: attempt.arm,
+      take: attempt.take
+    };
+    attemptKeys.add(key);
+    attemptById.set(normalized.id, normalized);
+    attempts.push(normalized);
+  });
+
+  let shotIds = null;
+  if (meta.shots != null) {
+    if (!Array.isArray(meta.shots)) {
+      throw new ProjectValidationError([{ path: `${metaPath}.shots`, message: '必须是数组' }]);
+    }
+    shotIds = new Set();
+    meta.shots.forEach((shot, index) => {
+      if (!shot || typeof shot !== 'object' || typeof shot.id !== 'string' || !shot.id.trim()) {
+        throw new ProjectValidationError([
+          { path: `${metaPath}.shots[${index}].id`, message: '必须是非空字符串' }
+        ]);
+      }
+      if (shotIds.has(shot.id)) {
+        throw new ProjectValidationError([
+          { path: `${metaPath}.shots[${index}].id`, message: `重复的镜头 id：${shot.id}` }
+        ]);
+      }
+      shotIds.add(shot.id);
     });
+    for (const id of targetShotIds) {
+      if (!shotIds.has(id)) {
+        throw new ProjectValidationError([
+          { path: `${metaPath}.targetShotIds`, message: `引用了不存在的镜头：${id}` }
+        ]);
+      }
+    }
+    for (const attempt of attempts) {
+      if (!shotIds.has(attempt.shotId)) {
+        throw new ProjectValidationError([
+          { path: `${metaPath}.attempts`, message: `attempt ${attempt.id} 引用了不存在的镜头：${attempt.shotId}` }
+        ]);
+      }
+    }
+  }
+
+  const reviews = [];
+  const reviewed = new Set();
+  for (const { record, lineNo } of reviewEntries) {
+    const path = `JSONL 第 ${lineNo} 行`;
+    if (typeof record.attemptId !== 'string' || !attemptById.has(record.attemptId)) {
+      throw new ProjectValidationError([
+        { path: `${path}.attemptId`, message: '引用了 meta.attempts 中不存在的样例' }
+      ]);
+    }
+    if (reviewed.has(record.attemptId)) {
+      throw new ProjectValidationError([{ path, message: `同一样例存在重复盲评：${record.attemptId}` }]);
+    }
+    reviewed.add(record.attemptId);
+    const attempt = attemptById.get(record.attemptId);
+    if (
+      (record.shotId != null && record.shotId !== attempt.shotId) ||
+      (record.arm != null && record.arm !== attempt.arm) ||
+      (record.take != null && record.take !== attempt.take)
+    ) {
+      throw new ProjectValidationError([
+        { path, message: 'review 的 shotId / arm / take 与 meta.attempts 不一致' }
+      ]);
+    }
+    if (!Array.isArray(record.items) || record.items.length === 0) {
+      throw new ProjectValidationError([{ path: `${path}.items`, message: '必须是非空数组' }]);
+    }
+    if (record.overall !== 'hit' && record.overall !== 'miss') {
+      throw new ProjectValidationError([{ path: `${path}.overall`, message: '必须是 hit 或 miss' }]);
+    }
     reviews.push({
       attemptId: record.attemptId,
       blindId: record.blindId,
@@ -215,8 +399,15 @@ function parseJsonl(text) {
       reviewedAt: record.reviewedAt
     });
   }
-  const targetShotIds = [...new Set(attempts.map((attempt) => attempt.shotId))];
-  return { targetShotIds, attempts, reviews, sourceKind: 'JSONL（目标镜头按出现记录推断）' };
+
+  return {
+    targetShotIds,
+    attempts,
+    reviews,
+    projectName: typeof meta.projectName === 'string' ? meta.projectName : '',
+    rulesRevision: Number.isInteger(meta.rulesRevision) ? meta.rulesRevision : null,
+    sourceKind: 'JSONL（含 frameforge-score-meta，目标与 attempts 完整）'
+  };
 }
 
 export function interpretInput(text, fileName = '') {
@@ -292,7 +483,7 @@ function printReport(metrics, meta) {
     console.log(report.label);
     console.log(
       `  首抽命中率：${first.hits}/${first.total} = ${formatRate(first.rate)}` +
-        `（未登记首抽 ${first.noAttempt}，未盲评 ${first.unreviewed}）`
+        `（目标 ${metrics.targets.total}，未登记 take 1 ${first.noAttempt}，未盲评 ${first.unreviewed}）`
     );
     console.log(
       `  全部尝试命中数：${report.attempts.hits}/${report.attempts.total}（已评 ${report.attempts.reviewed}，未评 ${report.attempts.unreviewed}）`

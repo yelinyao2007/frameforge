@@ -53,7 +53,8 @@
 }
 ```
 
-- `source.quote` 必须等于 `scriptText.slice(start, end)`；重复文本靠偏移区分。
+- `source.quote` 必须等于 `scriptText.slice(start, end)`；重复文本靠偏移区分。导入校验会逐镜拒绝不一致的 quote。
+- `referenceIds` 只能包含项目中存在的资产；导入时逐项校验。
 - `fields` 固定 11 个键；`durationSec` 为 2–15 的整数；`aspectRatio` 为 `16:9 / 9:16 / 1:1 / 4:3`。
 - 每个镜头至少一条 check，check id 在镜头内唯一。
 - 保存 / 重抽 / 重拆导致 source 变化时 `revision` 加一，`history` 记录修订后字段快照。
@@ -118,9 +119,10 @@
 ```
 
 - 每个 attempt 最多一份 review。
-- `items` 必须与该镜 checks 完全一致（不多、不少）。
-- `overall` 由页面根据 items 推导，全部通过才为 `hit`。
-- 盲评卡片仅使用 `blindId / shotTitle / take / sample / checks`；组别在批次结束后才显示。
+- `items` 必须与该 attempt 所属镜头的 checks 完全一致（不多、不少、不重复），且每项 `pass` 为布尔值。
+- `overall` 由页面根据 items 推导；导入时显式 `overall` 必须等于 `items.every(pass)`。
+- 已有盲评的镜头不得修改 checks（错误码 `checks-locked-by-review`）。
+- 盲评队列项仅返回 `blindId / attemptId / shotId / shotTitle / sampleKind / checks`；卡片只显示中性样片状态，不显示 arm、take、URL 或文件名。组别在批次结束后才显示。
 
 ## 评分数据包
 
@@ -144,7 +146,23 @@
 }
 ```
 
-`scripts/score.mjs` 也接受完整项目 JSON（顶层 `targetShotIds` 或 `rules.targetShotIds`）和盲评 JSONL。JSONL 每行字段：
+`scripts/score.mjs` 也接受完整项目 JSON（顶层 `targetShotIds` 或 `rules.targetShotIds`）和盲评 JSONL。JSONL 首行必须是 meta：
+
+```json
+{
+  "kind": "frameforge-score-meta",
+  "schemaVersion": 1,
+  "exportedAt": "ISO",
+  "projectId": "project-…",
+  "projectName": "…",
+  "rulesRevision": 1,
+  "targetShotIds": ["shot-…"],
+  "shots": [{ "id": "shot-…", "title": "…" }],
+  "attempts": [{ "id": "attempt-…", "shotId": "shot-…", "arm": "A", "take": 1 }]
+}
+```
+
+随后每行是一条 review：
 
 ```json
 {
@@ -164,7 +182,11 @@
 }
 ```
 
-JSONL 仅含已评审记录，目标镜头按出现过的 `shotId` 推断；正式复算优先使用评分数据包或完整项目 JSON。
+- 只能有一条 meta；`targetShotIds` 与 `attempts` 必须完整，才能复算页面同一分母（包括无 attempt 的目标）。
+- review 的 `attemptId` 必须存在于 meta.attempts；若 review 带 `shotId / arm / take`，必须与 meta 一致。
+- 同一样例不得重复 review；坏行、重复 meta、未知 kind、引用不存在的镜头 / 样例都会报带行号的中文错误。
+- 旧格式 JSONL（无 meta）仍可解析，但只能按已评审记录推断目标与 attempts，`sourceKind` 会明确标注「不等同页面完整分母」；正式复算应使用评分数据包、完整项目 JSON 或含 meta 的 JSONL。
+- 模板见 `harness/templates/review-export.template.jsonl`（meta + 一条 review）。
 
 ## 冻结配置
 

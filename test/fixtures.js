@@ -56,8 +56,8 @@ function review(attemptId, blindId, firstPass, secondPass) {
 }
 
 /**
- * 手工评分样例：
- * - A 组：shot-1 首抽 miss；shot-3 首抽 hit；shot-2 未登记。首抽 1/3。
+ * 手工评分样例（首抽分母 = 该组别实际登记 take 1 的目标镜头）：
+ * - A 组：shot-1 首抽 miss；shot-3 首抽 hit；shot-2 未登记。首抽 1/2，noAttempt=1。
  * - B 组：shot-1 首抽 hit；shot-2 首抽 miss、take2 hit；shot-3 首抽未盲评。首抽 1/3。
  * - 全部尝试命中：A=1，B=2；至少一次命中的镜头：A=1，B=2。
  */
@@ -103,7 +103,7 @@ export function buildScoreFixture() {
 
 export const EXPECTED_SCORE = {
   a: {
-    firstTake: { total: 3, attempted: 2, reviewed: 2, hits: 1, misses: 1, unreviewed: 0, noAttempt: 1 },
+    firstTake: { total: 2, attempted: 2, reviewed: 2, hits: 1, misses: 1, unreviewed: 0, noAttempt: 1 },
     attempts: { total: 2, reviewed: 2, hits: 1, misses: 1, unreviewed: 0 },
     shots: { withAttempts: 2, withAnyHit: 1 }
   },

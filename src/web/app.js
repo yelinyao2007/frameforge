@@ -1375,6 +1375,18 @@ function sampleHtml(sample) {
   return `<span class="mono">${esc(sample.value)}</span> <span class="hint">本地文件引用</span>`;
 }
 
+function blindSampleHtml(item) {
+  if (item.sampleKind === 'url') {
+    return `<span class="hint">URL 样片已登记</span>
+      <button class="btn ghost small" type="button" data-action="open-blind-sample"
+        data-attempt-id="${esc(item.attemptId)}">打开样片</button>`;
+  }
+  if (item.sampleKind === 'file') {
+    return '<span class="hint">本地样片已登记</span>';
+  }
+  return '<span class="muted">无样片（仅输入对照）</span>';
+}
+
 function statusBadge(review) {
   if (!review) {
     return '<span class="badge pending">待盲评</span>';
@@ -1622,7 +1634,7 @@ function updateSampleField() {
     kind.value === 'url'
       ? 'https://…（仅作引用，不自动打开）'
       : kind.value === 'file'
-        ? '例：runway-b-shot03-take1.mp4'
+        ? '例：shot03-take1.mp4'
         : '选择类型后填写';
 }
 
@@ -1706,7 +1718,7 @@ function renderBlindOnly() {
 }
 
 function renderBlindCard(item) {
-  const sample = sampleHtml(item.sample);
+  const sample = blindSampleHtml(item);
   const checks = item.checks
     .map(
       (check, index) => `
@@ -1729,7 +1741,7 @@ function renderBlindCard(item) {
       <div class="blind-card-head">
         <div>
           <span class="blind-id">${esc(item.blindId)}</span>
-          <p class="hint">${esc(item.shotTitle)} · take ${item.take}</p>
+          <p class="hint">${esc(item.shotTitle)}</p>
         </div>
         <span class="badge pending">组别隐藏</span>
       </div>
@@ -1950,7 +1962,7 @@ function renderRevealSection() {
 
 function firstTakeText(result) {
   if (!result || !result.attemptId) {
-    return '<span class="muted">未登记</span>';
+    return '<span class="muted">无 take 1</span>';
   }
   if (!result.reviewed) {
     return '<span class="badge pending">未盲评</span>';
@@ -1981,7 +1993,9 @@ function renderStatsSection() {
     )
     .join('');
 
+  const targetShotIds = new Set(metrics.targets.ids);
   const detailRows = state.project.shots
+    .filter((shot) => targetShotIds.has(shot.id))
     .map((shot) => {
       const aResult = a.firstTake.results.find((item) => item.shotId === shot.id);
       const bResult = b.firstTake.results.find((item) => item.shotId === shot.id);
@@ -1999,7 +2013,7 @@ function renderStatsSection() {
       <div>
         <p class="eyebrow">SCORE</p>
         <h2>验收统计</h2>
-        <p class="hint">首抽命中率 = 目标镜头中 take 1 盲评为命中的镜头数 / 目标镜头总数。未登记或未盲评按未命中计入分母，并单独报告覆盖情况。</p>
+        <p class="hint">首抽命中率 = 该组别中已登记 take 1 的目标镜头里，盲评为命中的镜头数 / 已登记 take 1 的目标镜头数。未登记 take 1 的目标镜头单独计入 noAttempt，不进入分母；未盲评仍计入分母并单独报告。</p>
       </div>
       <span class="chip">rules r${state.project.rules.revision}</span>
     </div>
@@ -2008,12 +2022,12 @@ function renderStatsSection() {
       <div class="metric-card primary">
         <span class="metric-label">B 组 · 首抽命中率</span>
         <span class="metric-value">${fmtPct(b.firstTake.ratePct)}</span>
-        <span class="metric-sub">${b.firstTake.hits} / ${b.firstTake.total} 目标镜头</span>
+        <span class="metric-sub">${b.firstTake.hits} / ${b.firstTake.total} 已登记首抽；目标 ${metrics.targets.total} 镜</span>
       </div>
       <div class="metric-card">
         <span class="metric-label">A 组 · 首抽命中率</span>
         <span class="metric-value">${fmtPct(a.firstTake.ratePct)}</span>
-        <span class="metric-sub">${a.firstTake.hits} / ${a.firstTake.total} 目标镜头</span>
+        <span class="metric-sub">${a.firstTake.hits} / ${a.firstTake.total} 已登记首抽；目标 ${metrics.targets.total} 镜</span>
       </div>
       <div class="metric-card">
         <span class="metric-label">B 组 · 全部尝试命中数</span>
@@ -2023,18 +2037,20 @@ function renderStatsSection() {
       <div class="metric-card">
         <span class="metric-label">B 组 · 至少一次命中的镜头</span>
         <span class="metric-value">${b.shots.withAnyHit}</span>
-        <span class="metric-sub">目标 ${b.firstTake.total} 镜；有尝试 ${b.shots.withAttempts}</span>
+        <span class="metric-sub">目标 ${metrics.targets.total} 镜；有尝试 ${b.shots.withAttempts}</span>
       </div>
     </div>
 
     <table class="metrics-table">
       <thead><tr><th>指标</th><th>A 组 · 原剧本直投</th><th>B 组 · 拆镜输入</th></tr></thead>
       <tbody>
-        <tr class="emphasis"><td>首抽命中率</td><td>${fmtPct(a.firstTake.ratePct)}</td><td>${fmtPct(b.firstTake.ratePct)}</td></tr>
-        <tr><td>首抽已评 / 目标</td><td>${a.firstTake.reviewed} / ${a.firstTake.total}</td><td>${b.firstTake.reviewed} / ${b.firstTake.total}</td></tr>
+        <tr class="emphasis"><td>首抽命中率（原始 hits / total）</td><td>${fmtPct(a.firstTake.ratePct)}（${a.firstTake.hits} / ${a.firstTake.total}）</td><td>${fmtPct(b.firstTake.ratePct)}（${b.firstTake.hits} / ${b.firstTake.total}）</td></tr>
+        <tr><td>首抽已评 / 已登记首抽</td><td>${a.firstTake.reviewed} / ${a.firstTake.total}</td><td>${b.firstTake.reviewed} / ${b.firstTake.total}</td></tr>
+        <tr><td>首抽未登记 take 1（noAttempt）</td><td>${a.firstTake.noAttempt}</td><td>${b.firstTake.noAttempt}</td></tr>
+        <tr><td>首抽未盲评</td><td>${a.firstTake.unreviewed}</td><td>${b.firstTake.unreviewed}</td></tr>
+        <tr><td>目标镜头总数</td><td>${metrics.targets.total}</td><td>${metrics.targets.total}</td></tr>
         <tr><td>全部尝试命中数</td><td>${a.attempts.hits} / ${a.attempts.total}</td><td>${b.attempts.hits} / ${b.attempts.total}</td></tr>
         <tr><td>至少一次命中的镜头数</td><td>${a.shots.withAnyHit}</td><td>${b.shots.withAnyHit}</td></tr>
-        <tr><td>未盲评首抽</td><td>${a.firstTake.unreviewed}</td><td>${b.firstTake.unreviewed}</td></tr>
       </tbody>
     </table>
 
@@ -2431,6 +2447,18 @@ async function handleAction(action, element) {
     case 'later-blind':
       laterBlind();
       return;
+    case 'open-blind-sample': {
+      const attempt = state.project.attempts.find(
+        (item) => item.id === element.dataset.attemptId
+      );
+      const safe = attempt?.sample?.kind === 'url' ? safeHttpUrl(attempt.sample.value) : null;
+      if (!safe) {
+        toast('样片链接不可安全打开。', 'error');
+        return;
+      }
+      window.open(safe, '_blank', 'noopener,noreferrer');
+      return;
+    }
     case 'reveal-toggle':
       state.reveal = !state.reveal;
       renderRevealSection();
