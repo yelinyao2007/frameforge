@@ -99,6 +99,17 @@ jobs:
           set -o pipefail
           npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/e2e.log"
 
+      - name: Publish sanitized E2E failure summary
+        if: failure()
+        run: |
+          {
+            echo "## 首个 E2E 失败（已脱敏）"
+            echo
+            echo '```text'
+            node test/e2e/report-failure.mjs "$RUNNER_TEMP/e2e.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Assert E2E executed 6 cases
         run: node test/e2e/assert-run.mjs "$RUNNER_TEMP/e2e.log"
 
