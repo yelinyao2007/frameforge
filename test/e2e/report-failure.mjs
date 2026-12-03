@@ -40,3 +40,15 @@ console.log(excerpt.join('\n').trim() || '日志存在，但未定位到失败�
 if (counts.length > 0) {
   console.log('\n测试计数：\n' + counts.join('\n'));
 }
+
+if (process.env.GITHUB_ACTIONS === 'true' && firstFailure >= 0) {
+  const annotation = excerpt
+    .filter((line) => line.trim())
+    .slice(0, 12)
+    .join('\n');
+  const escaped = annotation
+    .replace(/%/g, '%25')
+    .replace(/\r/g, '%0D')
+    .replace(/\n/g, '%0A');
+  console.error(`::error title=E2E 首个失败（已脱敏）::${escaped}`);
+}
